@@ -1,0 +1,31 @@
+# 1. Install the LBF simulator and dependencies
+!pip install -q lbforaging gymnasium matplotlib
+
+# 2. Import libraries and create the world
+import gymnasium as gym
+import lbforaging
+import matplotlib.pyplot as plt
+from IPython.display import display, clear_output
+import time
+
+# Create an 8x8 grid with 2 players and 2 food items
+env = gym.make("Foraging-8x8-2p-2f-v3", render_mode="rgb_array")
+obs, info = env.reset()
+
+# 3. Run 25 random steps and display the simulation visually
+for step in range(25):
+    actions = env.action_space.sample()  # Pick random moves for each agent
+    obs, rewards, done, truncated, info = env.step(actions)
+    
+    # Render the grid as an image in the notebook
+    clear_output(wait=True)
+    plt.imshow(env.render())
+    plt.axis('off')
+    plt.title(f"Step: {step + 1} | Rewards: {rewards}")
+    display(plt.gcf())
+    time.sleep(0.2)
+    
+    if done or truncated:
+        break
+
+env.close()
