@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LBF episode viewer</title>
+<meta name="description" content="Replays episodes recorded from the repo's own level-based foraging environment, drawn like its pyglet viewer.">
+<style>
+  /* The board mirrors src/environments/lbf/rendering.py (white ground, black grid, the repo's icons).
+     The page around it is deliberately plain. */
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #fff; color: #111;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    padding: 24px max(16px, env(safe-area-inset-right, 0px)) 40px max(16px, env(safe-area-inset-left, 0px));
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .lede { color: #555; margin: 0 0 20px; max-width: 70ch; }
+  .layout { display: grid; grid-template-columns: minmax(0, 640px) minmax(260px, 1fr); gap: 28px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  .board { min-width: 0; }
+  canvas { display: block; width: 100%; height: auto; max-width: 640px; }
+  .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 6px; }
+  button {
+    font: inherit; padding: 7px 12px; border: 1px solid #bbb; background: #fff; color: #111;
+    border-radius: 4px; cursor: pointer;
+  }
+  button:hover { background: #f2f2f2; }
+  button.primary { background: #111; color: #fff; border-color: #111; min-width: 78px; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #1a56db; outline-offset: 2px; }
+  input[type="range"] { width: 100%; max-width: 640px; display: block; margin: 8px 0 0; }
+  .panel { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+  fieldset { border: 1px solid #ddd; border-radius: 4px; padding: 12px 14px 14px; margin: 0; min-width: 0; }
+  legend { font-weight: 600; padding: 0 6px; }
+  .field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+  .field:last-child { margin-bottom: 0; }
+  label { font-size: 0.9rem; }
+  select { font: inherit; padding: 6px 8px; border: 1px solid #bbb; border-radius: 4px; background: #fff; color: #111; width: 100%; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+  dt { color: #555; }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .legend-row { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 0.9rem; }
+  .legend-row:last-child { margin: 0; }
+  .legend-row canvas { width: 28px; height: 28px; flex: none; }
+  .note { color: #555; font-size: 0.85rem; max-width: 80ch; margin: 22px 0 0; }
+  .note code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; }
+  #error { display: none; border: 1px solid #c33; background: #fff4f4; color: #611; padding: 14px 16px; border-radius: 4px; max-width: 70ch; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>LBF episode viewer</h1>
+  <p class="lede">Episodes recorded from this repo's own <code>LBFEnv</code> and replayed here, drawn the way <code>rendering.py</code> draws them. The red triangle marks the learner; the number on each agent and fruit is its level.</p>
+
+  <div id="error" role="alert"></div>
+
+  <div class="layout" id="app" hidden>
+    <section class="board" aria-label="Episode replay">
+      <canvas id="board" aria-label="Foraging grid"></canvas>
+      <div class="transport">
+        <button id="play" class="primary" type="button">Play</button>
+        <button id="back" type="button" aria-label="Step back">&#9664; Back</button>
+        <button id="fwd" type="button" aria-label="Step forward">Step &#9654;</button>
+        <button id="first" type="button">Restart</button>
+      </div>
+      <input id="scrub" type="range" min="0" max="0" step="1" value="0" aria-label="Step">
+    </section>
+
+    <aside class="panel">
+      <fieldset>
+        <legend>Episode</legend>
+        <div class="field"><label for="overlap">Teammate preferences</label>
+          <select id="overlap"></select></div>
+        <div class="field"><label for="policy">Learner policy</label>
+          <select id="policy"></select></div>
+        <div class="field"><label for="episode">Board</label>
+          <select id="episode"></select></div>
+        <div class="field"><label for="speed">Speed</label>
+          <select id="speed">
+            <option value="800">Slow</option>
+            <option value="400" selected>Normal</option>
+            <option value="150">Fast</option>
+          </select></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>State</legend>
+        <dl>
+          <dt>Step</dt><dd id="r-step"></dd>
+          <dt>Return</dt><dd id="r-ret"></dd>
+          <dt>Share of max reward</dt><dd id="r-share"></dd>
+          <dt>Learner action</dt><dd id="r-act"></dd>
+          <dt>Teammate action</dt><dd id="r-mact"></dd>
+          <dt>Fruit left</dt><dd id="r-left"></dd>
+          <dt>Learner likes</dt><dd id="r-llikes"></dd>
+          <dt>Teammate likes</dt><dd id="r-mlikes"></dd>
+        </dl>
+      </fieldset>
+
+      <fieldset>
+        <legend>Key</legend>
+        <p class="legend-row"><canvas id="k-learner" width="56" height="56"></canvas>Learner (red marker)</p>
+        <p class="legend-row"><canvas id="k-mate" width="56" height="56"></canvas>Teammate</p>
+        <p class="legend-row"><span>Bar under each agent: colour is its type mod 3, as in the repo's viewer.</span></p>
+      </fieldset>
+    </aside>
+  </div>
+
+  <p class="note" id="provenance"></p>
+</main>
+
+<script src="episodes.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const showError = (msg) => { const e = $("error"); e.textContent = msg; e.style.display = "block"; };
+
+  const D = window.LBF_DATA;
+  if (!D) {
+    showError("episodes.js was not found. From the repo root run: python scripts/export_lbf_episodes.py, then commit the docs folder.");
+    return;
+  }
+  const M = D.meta;
+
+  // --- geometry, taken from Viewer in src/environments/lbf/rendering.py ---
+  const G = 100;            // grid_size: sprite size in px
+  const P = G + 1;          // cell pitch
+  const N = M.grid_size;
+  const SIZE = 1 + N * P;   // window width and height
+  const ICON = 40;          // icon_size, used for the badge font
+  const BAR_COLOURS = ["#ff0000", "#00ff00", "#0000ff"];
+
+  const canvas = $("board");
+  const ctx = canvas.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = SIZE * dpr;
+  canvas.height = SIZE * dpr;
+
+  const icons = {};
+  const loadIcon = (name) => new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("icons/" + name + ".png"));
+    img.src = "icons/" + name + ".png";
+  });
+
+  function badge(c, row, col, level) {
+    const cx = col * P + 0.75 * P, cy = P * row + 0.75 * P, r = G / 5;
+    c.fillStyle = "#fff";
+    c.beginPath();
+    for (let i = 0; i < 6; i++) {      // pyglet Circle with 6 segments: a hexagon
+      const a = (Math.PI * 2 * i) / 6;
+      const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a);
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.closePath();
+    c.fill();
+    c.fillStyle = "#000";
+    c.font = 'bold ' + (ICON / 2) * (96 / 72) + 'px "Times New Roman", Times, serif';
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(String(level), cx, cy - 2);
+  }
+
+  function marker(c, row, col) {
+    const mx = col * P + P / 2, my = P * (row + 0.1), s = G / 5;
+    c.fillStyle = "#ff0000";
+    c.beginPath();
+    c.moveTo(mx, my);
+    c.lineTo(mx - s, my - s);
+    c.lineTo(mx + s, my - s);
+    c.closePath();
+    c.fill();
+  }
+
+  function drawBoard(c, ep, frame) {
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.fillStyle = "#fff";
+    c.fillRect(0, 0, SIZE, SIZE);
+
+    // _draw_grid
+    c.strokeStyle = "#000";
+    c.lineWidth = 4;
+    c.beginPath();
+    for (let r = 0; r <= N; r++) { c.moveTo(0, P * r); c.lineTo(P * N, P * r); }
+    for (let k = 0; k <= N; k++) { c.moveTo(P * k + 1, 0); c.lineTo(P * k + 1, P * N); }
+    c.stroke();
+
+    // _draw_food: consumed fruit is not drawn at all
+    ep.fruit_locs.forEach((loc, i) => {
+      if (frame.consumed[i]) return;
+      c.drawImage(icons[M.fruit_names[ep.fruit_types[i]]], P * loc[1], P * loc[0] + 1, G, G);
+    });
+    ep.fruit_locs.forEach((loc, i) => {
+      if (frame.consumed[i]) return;
+      badge(c, loc[0], loc[1], ep.fruit_levels[i]);
+    });
+
+    // _draw_players
+    frame.locs.forEach((loc) => c.drawImage(icons.agent, P * loc[1], P * loc[0] + 1, G, G));
+    frame.locs.forEach((loc, a) => {
+      const row = loc[0], col = loc[1];
+      if (a === 0) marker(c, row, col);
+      badge(c, row, col, ep.agent_levels[a]);
+      c.fillStyle = BAR_COLOURS[ep.agent_types[a] % 3];   // _draw_player_feature
+      c.fillRect(col * P + 1, P * (row + 1) - G / 8, G, G / 8);
+    });
+  }
+
+  // --- state ---
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const OVERLAP_LABELS = { none: "No overlap with learner", partial: "Partial overlap", full: "Full overlap" };
+  let ep = null, f = 0, timer = null;
+
+  function fillSelect(sel, items) {
+    sel.innerHTML = "";
+    items.forEach(([value, label]) => {
+      const o = document.createElement("option");
+      o.value = value; o.textContent = label; sel.appendChild(o);
+    });
+  }
+  const likesText = (likes) => likes.map((v, i) => (v ? M.fruit_names[i] : null)).filter(Boolean).join(", ") || "nothing";
+  const actionName = (a) => (a === null || a === undefined ? "-" : M.action_names[a]);
+
+  function matching() {
+    return D.episodes.filter((e) => e.overlap === $("overlap").value && e.policy === $("policy").value)
+      .sort((a, b) => a.index - b.index);
+  }
+
+  function refreshBoards() {
+    const list = matching();
+    fillSelect($("episode"), list.map((e, i) => [String(i), "Board " + (i + 1) + " (seed " + e.seed + ")"]));
+  }
+
+  function selectEpisode() {
+    stop();
+    const list = matching();
+    ep = list[Number($("episode").value) || 0] || null;
+    f = 0;
+    if (!ep) return;
+    $("scrub").max = String(ep.steps);
+    $("r-llikes").textContent = likesText(ep.likes[0]);
+    $("r-mlikes").textContent = likesText(ep.likes[1]);
+    render();
+  }
+
+  function render() {
+    if (!ep) return;
+    const frame = ep.frames[f];
+    drawBoard(ctx, ep, frame);
+    $("scrub").value = String(f);
+    $("r-step").textContent = f + " / " + ep.steps;
+    $("r-ret").textContent = frame.ret.toFixed(2);
+    $("r-share").textContent = ep.max_reward > 0 ? Math.round((100 * frame.ret) / ep.max_reward) + "% of " + ep.max_reward.toFixed(1) : "no reward available";
+    $("r-act").textContent = actionName(frame.action);
+    $("r-mact").textContent = actionName(frame.mate_action);
+    $("r-left").textContent = frame.consumed.filter((v) => !v).length + " of " + M.n_fruits;
+    $("back").disabled = f === 0;
+    $("first").disabled = f === 0;
+    $("fwd").disabled = f === ep.steps;
+    $("play").textContent = timer ? "Pause" : (f === ep.steps ? "Replay" : "Play");
+    canvas.setAttribute("aria-label", "Step " + f + " of " + ep.steps + ". Learner at row " + frame.locs[0][0] + ", column " + frame.locs[0][1] +
+      ". Return so far " + frame.ret.toFixed(2) + ".");
+  }
+
+  function stop() { if (timer) { clearInterval(timer); timer = null; } }
+  function go(n) { f = Math.max(0, Math.min(ep.steps, n)); render(); }
+  function tick() { if (f >= ep.steps) { stop(); render(); return; } go(f + 1); if (f >= ep.steps) stop(), render(); }
+  function play() {
+    if (timer) { stop(); render(); return; }
+    if (f >= ep.steps) f = 0;
+    timer = setInterval(tick, Number($("speed").value));
+    tick();
+  }
+
+  $("play").addEventListener("click", play);
+  $("back").addEventListener("click", () => { stop(); go(f - 1); });
+  $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
+  $("first").addEventListener("click", () => { stop(); go(0); });
+  $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
+  $("overlap").addEventListener("change", () => { refreshBoards(); selectEpisode(); });
+  $("policy").addEventListener("change", () => { refreshBoards(); selectEpisode(); });
+  $("episode").addEventListener("change", selectEpisode);
+  $("speed").addEventListener("change", () => { if (timer) { stop(); timer = setInterval(tick, Number($("speed").value)); } });
+  document.addEventListener("keydown", (e) => {
+    if (!ep || /^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (e.key === "ArrowRight") { stop(); go(f + 1); }
+    else if (e.key === "ArrowLeft") { stop(); go(f - 1); }
+    else if (e.key === " ") { e.preventDefault(); play(); }
+  });
+
+  // --- key swatches, drawn with the same sprites ---
+  function drawKey(id, withMarker) {
+    const c = $(id).getContext("2d");
+    c.setTransform(0.56, 0, 0, 0.56, 0, 0);
+    c.fillStyle = "#fff"; c.fillRect(0, 0, 100, 100);
+    c.drawImage(icons.agent, 0, 0, G, G);
+    if (withMarker) marker(c, 0.1 + 0.0, 0, 0);
+  }
+
+  // --- start ---
+  Promise.all(M.fruit_names.concat(["agent"]).map((n) => loadIcon(n).then((img) => { icons[n] = img; })))
+    .then(() => {
+      fillSelect($("overlap"), M.overlaps.map((k) => [k, OVERLAP_LABELS[k] || cap(k)]));
+      fillSelect($("policy"), Object.entries(M.policies));
+      $("app").hidden = false;
+      refreshBoards();
+      selectEpisode();
+      drawKey("k-learner", true);
+      drawKey("k-mate", false);
+      $("provenance").innerHTML = "Recorded with <code>scripts/export_lbf_episodes.py</code> from <code>src/environments/lbf/lbf.py</code>" +
+        (M.commit ? " at commit <code>" + M.commit + "</code>" : "") + ", " + M.episodes_per_cell +
+        " boards per policy and teammate type, evaluation setting (no step or load penalties). " +
+        "The same board number is the same layout under every policy. These are the repo's reference and random policies; a trained <code>new_6</code> agent is not included.";
+    })
+    .catch((err) => showError("Could not load an icon (" + err.message + "). Run the export script so docs/icons/ is filled, then reload."));
+})();
+</script>
+</body>
+</html>
