@@ -29,7 +29,7 @@
 </head>
 <body>
 <h1>LBF simulator</h1>
-<p style="margin:-8px 0 14px;color:#555;max-width:70ch">Runs entirely in your browser: a JavaScript port of this repo's <code>LBFEnv</code> (evaluation setting, no penalties). Pick the learner and teammate behaviour, change the board, and press Run. <a href="index.html">Recorded episodes (incl. trained new_6)</a></p>
+<p style="margin:-8px 0 14px;color:#555;max-width:70ch">Runs entirely in your browser: a JavaScript port of this repo's <code>LBFEnv</code> (evaluation setting, no penalties). Pick the learner and teammate behaviour, change the board (including coloured blocks that stop movement), and press Run. <a href="index.html">Recorded episodes (incl. trained new_6)</a></p>
 <div class="layout">
   <section>
     <canvas id="board"></canvas>
@@ -47,6 +47,8 @@
       <div class="row"><label for="grid">Grid size</label><input id="grid" type="number" min="3" max="15" value="8"></div>
       <div class="row"><label for="fruits">Fruits</label><input id="fruits" type="number" min="1" max="12" value="5"></div>
       <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
+      <div class="row"><label for="obst">Blocks</label><input id="obst" type="number" min="0" max="40" value="6"></div>
+      <div class="row"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
       <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
       <div class="row"><label for="seed">Seed</label><input id="seed" type="number" min="0" value="0"></div>
     </fieldset>
@@ -126,6 +128,9 @@
     for (let r = 0; r <= N; r++) { ctx.moveTo(0, P * r); ctx.lineTo(P * N, P * r); }
     for (let k = 0; k <= N; k++) { ctx.moveTo(P * k + 1, 0); ctx.lineTo(P * k + 1, P * N); }
     ctx.stroke();
+    ctx.fillStyle = $("blockc").value; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 3;
+    (ep.blocks || []).forEach((b) => { ctx.fillRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); ctx.strokeRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); });
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
     ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) ctx.drawImage(icons[M.fruit_names[ep.fruit_types[i]]], P * l[1], P * l[0] + 1, G, G); });
     ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) badge(ctx, l[0], l[1], ep.fruit_levels[i]); });
     frame.locs.forEach((l) => ctx.drawImage(icons.agent, P * l[1], P * l[0] + 1, G, G));
@@ -178,9 +183,12 @@
     const types = [learnerType, mateType], prefs = types.map((t) => prefsOf(t, T));
     const levels = [1, 1];
 
-    // agents: distinct random cells
-    const cells = Array.from({ length: N * N }, (_, i) => i);
-    for (let i = cells.length - 1; i > 0; i--) { const j = rint(r, i + 1); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    // blocks: random cells (they stop movement). Agents and fruit never start on one.
+    const shuffled = Array.from({ length: N * N }, (_, i) => i);
+    for (let i = shuffled.length - 1; i > 0; i--) { const j = rint(r, i + 1); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
+    const blocks = shuffled.slice(0, o.nO).map((c) => [Math.floor(c / N), c % N]);
+    const isBlock = (p) => blocks.some((b) => b[0] === p[0] && b[1] === p[1]);
+    const cells = shuffled.slice(o.nO);   // remaining cells, already in random order
     let locs = [0, 1].map((i) => [Math.floor(cells[i] / N), cells[i] % N]);
 
     // fruits: types, levels in 1..sum(levels), spaced >= 3 apart (taxicab) while room remains
@@ -191,11 +199,11 @@
       let ok = [];
       for (let c = 0; c < N * N; c++) {
         const rc = [Math.floor(c / N), c % N];
-        if (locs.some((l) => l[0] === rc[0] && l[1] === rc[1])) continue;
+        if (locs.some((l) => l[0] === rc[0] && l[1] === rc[1]) || isBlock(rc)) continue;
         if (fLocs.some((l) => Math.abs(l[0] - rc[0]) + Math.abs(l[1] - rc[1]) < 3)) continue;
         ok.push(rc);
       }
-      if (!ok.length) for (let c = 0; c < N * N; c++) ok.push([Math.floor(c / N), c % N]);
+      if (!ok.length) for (let c = 0; c < N * N; c++) { const rc = [Math.floor(c / N), c % N]; if (!isBlock(rc)) ok.push(rc); }
       fLocs.push(ok[rint(r, ok.length)]);
     }
     let consumed = Array(nF).fill(false);
@@ -214,7 +222,7 @@
       const adj = [[fp[0] - 1, fp[1]], [fp[0] + 1, fp[1]], [fp[0], fp[1] - 1], [fp[0], fp[1] + 1]];
       let best = adj[0], bd = Infinity;
       adj.forEach((a) => {
-        const occ = locs.some((l) => l[0] === a[0] && l[1] === a[1]) || fLocs.some((l) => l[0] === a[0] && l[1] === a[1]);
+        const occ = locs.some((l) => l[0] === a[0] && l[1] === a[1]) || fLocs.some((l) => l[0] === a[0] && l[1] === a[1]) || isBlock(a);
         const d = inb(a) && !occ ? dist(a, pos) : Infinity;
         if (d < bd) { bd = d; best = a; }
       });
@@ -223,6 +231,14 @@
       let mv = r() < 0.5 ? vert : horiz;
       if (mv === 0) mv = Math.max(vert, horiz);
       return dist(fp, pos) === 1 ? 5 : mv;
+    }
+    // scripted agents sidestep a block instead of bumping into it
+    function dodge(pos, a) {
+      if (a < 1 || a > 4) return a;
+      const t = [pos[0] + DIRS[a][0], pos[1] + DIRS[a][1]];
+      if (inb(t) && !isBlock(t)) return a;
+      const free = [1, 2, 3, 4].filter((k) => { const q = [pos[0] + DIRS[k][0], pos[1] + DIRS[k][1]]; return inb(q) && !isBlock(q); });
+      return free.length ? free[rint(r, free.length)] : 0;
     }
     const fruitVals = (a) => fLocs.map((_, i) => (consumed[i] ? 0 : fLevels[i] * prefs[a][fTypes[i]]));
 
@@ -233,7 +249,7 @@
         const d = vals[i] < mx || vals[i] === 0 || consumed[i] ? Infinity : dist(fl, start);
         if (d < bd) { bd = d; best = i; }
       });
-      return bd === Infinity ? 0 : loadOrMove(locs[a], fLocs[best]);
+      return bd === Infinity ? 0 : dodge(locs[a], loadOrMove(locs[a], fLocs[best]));
     }
     function oracle() {
       const own = fruitVals(0), tm = fruitVals(1);
@@ -242,7 +258,7 @@
       if (mx === 0) return 0;
       let best = 0, bd = Infinity;
       fLocs.forEach((fl, i) => { const d = v[i] === mx ? dist(fl, c) : Infinity; if (d < bd) { bd = d; best = i; } });
-      return loadOrMove(locs[0], fLocs[best]);
+      return dodge(locs[0], loadOrMove(locs[0], fLocs[best]));
     }
 
     const snap = (ret, a, m) => ({ locs: locs.map((l) => l.slice()), consumed: consumed.slice(), ret, action: a, mate_action: m });
@@ -251,7 +267,7 @@
     for (let t = 1; t <= steps; t++) {
       const a0 = policy === "oracle" ? oracle() : rint(r, 6);
       const a1 = mate === "random" ? rint(r, 6) : heuristic(1);
-      const acts = [a0, a1].map((a, i) => (inb([locs[i][0] + DIRS[a][0], locs[i][1] + DIRS[a][1]]) ? a : 0));
+      const acts = [a0, a1].map((a, i) => (() => { const t = [locs[i][0] + DIRS[a][0], locs[i][1] + DIRS[a][1]]; return inb(t) && !isBlock(t) ? a : 0; })());
       const newLocs = locs.map((l) => l.slice());
       for (let i = 0; i < 2; i++) {
         const m = [locs[i][0] + DIRS[acts[i]][0], locs[i][1] + DIRS[acts[i]][1]];
@@ -271,7 +287,7 @@
     return {
       meta: { grid_size: N, n_fruits: nF, fruit_names: ALL.slice(0, T), action_names: ACTIONS },
       episode: { seed, steps: frames.length - 1, max_reward: maxReward, likes: prefs, agent_types: types,
-        agent_levels: levels, fruit_locs: fLocs, fruit_types: fTypes, fruit_levels: fLevels, frames },
+        agent_levels: levels, blocks, fruit_locs: fLocs, fruit_types: fTypes, fruit_levels: fLevels, frames },
     };
   }
 
@@ -279,10 +295,10 @@
     stop(); $("err").textContent = "";
     try {
       const num = (id, lo, hi) => { const v = Number($(id).value); if (!Number.isInteger(v) || v < lo || v > hi) throw new Error($(id).previousElementSibling ? $(id).previousElementSibling.textContent + " must be " + lo + "-" + hi : id); return v; };
-      const o = { N: num("grid", 3, 15), nF: num("fruits", 1, 12), T: num("types", 1, 5), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
+      const o = { N: num("grid", 3, 15), nF: num("fruits", 1, 12), T: num("types", 1, 5), nO: num("obst", 0, 40), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
         policy: $("policy").value, overlap: $("overlap").value, mate: $("mate").value, likes: likesString() };
       if (!o.likes.includes("1")) throw new Error("the learner must like at least one fruit type");
-      if (o.nF + 2 > o.N * o.N) throw new Error("too many fruits for this grid");
+      if (o.nF + o.nO + 2 > o.N * o.N) throw new Error("too many fruits and blocks for this grid");
       const data = makeEpisode(o);
       M = data.meta; ep = data.episode; f = 0;
       $("scrub").max = ep.steps;
@@ -294,6 +310,7 @@
 
   $("types").addEventListener("input", buildLikes);
   $("run").addEventListener("click", run);
+  $("blockc").addEventListener("input", draw);
   $("reseed").addEventListener("click", () => { $("seed").value = Math.floor(Math.random() * 1e6); run(); });
   $("play").addEventListener("click", play);
   $("back").addEventListener("click", () => { stop(); go(f - 1); });
