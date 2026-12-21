@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LBF simulator</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: #fff; color: #111; font: 15px/1.5 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  h1 { font-size: 1.4rem; margin: 0 0 14px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 640px) 300px; gap: 24px; align-items: start; }
+  @media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  canvas { display: block; width: 100%; max-width: 640px; height: auto; border: 1px solid #eee; }
+  fieldset { border: 1px solid #ddd; border-radius: 4px; margin: 0 0 14px; padding: 10px 14px 12px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; }
+  .row label { font-size: 0.9rem; }
+  input[type=number], select { font: inherit; padding: 4px 6px; border: 1px solid #bbb; border-radius: 4px; width: 110px; background: #fff; }
+  .likes label { margin-right: 10px; white-space: nowrap; }
+  button { font: inherit; padding: 7px 12px; border: 1px solid #bbb; background: #fff; border-radius: 4px; cursor: pointer; }
+  button.primary { background: #111; color: #fff; border-color: #111; }
+  button:disabled { opacity: .4; cursor: default; }
+  .transport { display: flex; gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; }
+  input[type=range] { width: 100%; max-width: 640px; display: block; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 0.9rem; }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>LBF simulator</h1>
+<div class="layout">
+  <section>
+    <canvas id="board"></canvas>
+    <div class="transport">
+      <button id="play" class="primary" disabled>Play</button>
+      <button id="back" disabled>&#9664; Back</button>
+      <button id="fwd" disabled>Step &#9654;</button>
+      <button id="first" disabled>Restart</button>
+    </div>
+    <input id="scrub" type="range" min="0" max="0" value="0">
+  </section>
+  <aside>
+    <fieldset>
+      <legend>Environment</legend>
+      <div class="row"><label for="grid">Grid size</label><input id="grid" type="number" min="3" max="15" value="8"></div>
+      <div class="row"><label for="fruits">Fruits</label><input id="fruits" type="number" min="1" max="12" value="5"></div>
+      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
+      <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
+      <div class="row"><label for="seed">Seed</label><input id="seed" type="number" min="0" value="0"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Agents</legend>
+      <div class="row"><label for="policy">Learner policy</label>
+        <select id="policy"><option value="random">Random</option><option value="oracle">Oracle</option></select></div>
+      <div class="row"><label for="mate">Teammate moves</label>
+        <select id="mate"><option value="heuristic">Heuristic</option><option value="random">Random</option></select></div>
+      <div class="row"><label for="overlap">Teammate prefs</label>
+        <select id="overlap"><option value="any">Any</option><option value="none">No overlap</option><option value="partial">Partial overlap</option><option value="full">Full overlap</option></select></div>
+      <div class="likes"><div style="font-size:.9rem;margin-bottom:2px">Learner likes</div><div id="likes"></div></div>
+    </fieldset>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button id="run" class="primary">Run</button>
+      <button id="reseed">New seed</button>
+    </div>
+    <div id="err" role="alert"></div>
+    <fieldset>
+      <legend>State</legend>
+      <dl>
+        <dt>Step</dt><dd id="r-step">-</dd>
+        <dt>Return</dt><dd id="r-ret">-</dd>
+        <dt>Max reward</dt><dd id="r-max">-</dd>
+        <dt>Learner action</dt><dd id="r-act">-</dd>
+        <dt>Teammate action</dt><dd id="r-mact">-</dd>
+        <dt>Fruit left</dt><dd id="r-left">-</dd>
+        <dt>Teammate likes</dt><dd id="r-mlikes">-</dd>
+      </dl>
+    </fieldset>
+  </aside>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const ALL = ["apple", "orange", "pear", "mango", "plum"];
+  const G = 100, P = G + 1, ICON = 40, BAR = ["#ff0000", "#00ff00", "#0000ff"];
+  const canvas = $("board"), ctx = canvas.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const icons = {};
+  let M = null, ep = null, f = 0, timer = null;
+
+  // learner preference checkboxes follow the fruit-type count
+  const likes = [true, true, false, false, false];
+  function buildLikes() {
+    const n = Number($("types").value) || 1, box = $("likes");
+    box.innerHTML = "";
+    for (let i = 0; i < Math.min(5, Math.max(1, n)); i++) {
+      const l = document.createElement("label"), c = document.createElement("input");
+      c.type = "checkbox"; c.checked = !!likes[i];
+      c.addEventListener("change", () => { likes[i] = c.checked; });
+      l.append(c, " " + ALL[i]); box.append(l);
+    }
+  }
+  const likesString = () => ALL.slice(0, Number($("types").value)).map((_, i) => (likes[i] ? "1" : "0")).join("");
+
+  function badge(c, row, col, level) {
+    const cx = col * P + 0.75 * P, cy = P * row + 0.75 * P, r = G / 5;
+    c.fillStyle = "#fff"; c.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI * 2 * i / 6; const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a); i ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.closePath(); c.fill();
+    c.fillStyle = "#000"; c.font = "bold " + (ICON / 2) * (96 / 72) + 'px "Times New Roman", serif';
+    c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(level), cx, cy - 2);
+  }
+  function marker(c, row, col) {
+    const mx = col * P + P / 2, my = P * (row + 0.1), s = G / 5;
+    c.fillStyle = "#f00"; c.beginPath(); c.moveTo(mx, my); c.lineTo(mx - s, my - s); c.lineTo(mx + s, my - s); c.closePath(); c.fill();
+  }
+  function draw() {
+    if (!ep) return;
+    const N = M.grid_size, SIZE = 1 + N * P, frame = ep.frames[f];
+    if (canvas.width !== SIZE * dpr) { canvas.width = SIZE * dpr; canvas.height = SIZE * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, SIZE, SIZE);
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 4; ctx.beginPath();
+    for (let r = 0; r <= N; r++) { ctx.moveTo(0, P * r); ctx.lineTo(P * N, P * r); }
+    for (let k = 0; k <= N; k++) { ctx.moveTo(P * k + 1, 0); ctx.lineTo(P * k + 1, P * N); }
+    ctx.stroke();
+    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) ctx.drawImage(icons[M.fruit_names[ep.fruit_types[i]]], P * l[1], P * l[0] + 1, G, G); });
+    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) badge(ctx, l[0], l[1], ep.fruit_levels[i]); });
+    frame.locs.forEach((l) => ctx.drawImage(icons.agent, P * l[1], P * l[0] + 1, G, G));
+    frame.locs.forEach((l, a) => {
+      if (a === 0) marker(ctx, l[0], l[1]);
+      badge(ctx, l[0], l[1], ep.agent_levels[a]);
+      ctx.fillStyle = BAR[ep.agent_types[a] % 3]; ctx.fillRect(l[1] * P + 1, P * (l[0] + 1) - G / 8, G, G / 8);
+    });
+    $("scrub").value = f;
+    $("r-step").textContent = f + " / " + ep.steps;
+    $("r-ret").textContent = frame.ret.toFixed(2);
+    $("r-max").textContent = ep.max_reward.toFixed(1);
+    $("r-act").textContent = frame.action == null ? "-" : M.action_names[frame.action];
+    $("r-mact").textContent = frame.mate_action == null ? "-" : M.action_names[frame.mate_action];
+    $("r-left").textContent = frame.consumed.filter((v) => !v).length + " of " + M.n_fruits;
+    $("back").disabled = $("first").disabled = f === 0;
+    $("fwd").disabled = f === ep.steps;
+    $("play").textContent = timer ? "Pause" : (f === ep.steps ? "Replay" : "Play");
+  }
+  const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+  const go = (n) => { f = Math.max(0, Math.min(ep.steps, n)); draw(); };
+  function play() {
+    if (timer) { stop(); draw(); return; }
+    if (f >= ep.steps) f = 0;
+    timer = setInterval(() => { if (f >= ep.steps) { stop(); draw(); } else { go(f + 1); if (f >= ep.steps) { stop(); draw(); } } }, 350);
+  }
+
+  async function run() {
+    stop(); $("err").textContent = ""; $("run").disabled = true; $("run").textContent = "Running...";
+    const q = new URLSearchParams({
+      grid: $("grid").value, fruits: $("fruits").value, types: $("types").value, steps: $("steps").value,
+      seed: $("seed").value, policy: $("policy").value, overlap: $("overlap").value, mate: $("mate").value, likes: likesString(),
+    });
+    try {
+      const res = await fetch("/api/episode?" + q);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      M = data.meta; ep = data.episode; f = 0;
+      $("scrub").max = ep.steps;
+      $("r-mlikes").textContent = M.fruit_names.filter((_, i) => ep.likes[1][i]).join(", ") || "nothing";
+      ["play", "scrub"].forEach((id) => ($(id).disabled = false));
+      draw();
+    } catch (e) { $("err").textContent = e.message; }
+    $("run").disabled = false; $("run").textContent = "Run";
+  }
+
+  $("types").addEventListener("input", buildLikes);
+  $("run").addEventListener("click", run);
+  $("reseed").addEventListener("click", () => { $("seed").value = Math.floor(Math.random() * 1e6); run(); });
+  $("play").addEventListener("click", play);
+  $("back").addEventListener("click", () => { stop(); go(f - 1); });
+  $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
+  $("first").addEventListener("click", () => { stop(); go(0); });
+  $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
+
+  buildLikes();
+  Promise.all(ALL.concat("agent").map((n) => new Promise((ok, bad) => {
+    const i = new Image(); i.onload = () => { icons[n] = i; ok(); }; i.onerror = () => bad(new Error(n)); i.src = "icons/" + n + ".png";
+  }))).then(run).catch((e) => ($("err").textContent = "Could not load icon " + e.message));
+})();
+</script>
+</body>
+</html>

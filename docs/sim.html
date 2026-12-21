@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LBF simulator</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: #fff; color: #111; font: 15px/1.5 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  h1 { font-size: 1.4rem; margin: 0 0 14px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 640px) 300px; gap: 24px; align-items: start; }
+  @media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  canvas { display: block; width: 100%; max-width: 640px; height: auto; border: 1px solid #eee; }
+  fieldset { border: 1px solid #ddd; border-radius: 4px; margin: 0 0 14px; padding: 10px 14px 12px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; }
+  .row label { font-size: 0.9rem; }
+  input[type=number], select { font: inherit; padding: 4px 6px; border: 1px solid #bbb; border-radius: 4px; width: 110px; background: #fff; }
+  .likes label { margin-right: 10px; white-space: nowrap; }
+  button { font: inherit; padding: 7px 12px; border: 1px solid #bbb; background: #fff; border-radius: 4px; cursor: pointer; }
+  button.primary { background: #111; color: #fff; border-color: #111; }
+  button:disabled { opacity: .4; cursor: default; }
+  .transport { display: flex; gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; }
+  input[type=range] { width: 100%; max-width: 640px; display: block; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 0.9rem; }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>LBF simulator</h1>
+<p style="margin:-8px 0 14px;color:#555;max-width:70ch">Runs entirely in your browser: a JavaScript port of this repo's <code>LBFEnv</code> (evaluation setting, no penalties). Pick the learner and teammate behaviour, change the board, and press Run. <a href="index.html">Recorded episodes (incl. trained new_6)</a></p>
+<div class="layout">
+  <section>
+    <canvas id="board"></canvas>
+    <div class="transport">
+      <button id="play" class="primary" disabled>Play</button>
+      <button id="back" disabled>&#9664; Back</button>
+      <button id="fwd" disabled>Step &#9654;</button>
+      <button id="first" disabled>Restart</button>
+    </div>
+    <input id="scrub" type="range" min="0" max="0" value="0">
+  </section>
+  <aside>
+    <fieldset>
+      <legend>Environment</legend>
+      <div class="row"><label for="grid">Grid size</label><input id="grid" type="number" min="3" max="15" value="8"></div>
+      <div class="row"><label for="fruits">Fruits</label><input id="fruits" type="number" min="1" max="12" value="5"></div>
+      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
+      <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
+      <div class="row"><label for="seed">Seed</label><input id="seed" type="number" min="0" value="0"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Agents</legend>
+      <div class="row"><label for="policy">Learner policy</label>
+        <select id="policy"><option value="random">Random</option><option value="oracle">Oracle</option></select></div>
+      <div class="row"><label for="mate">Teammate moves</label>
+        <select id="mate"><option value="heuristic">Heuristic</option><option value="random">Random</option></select></div>
+      <div class="row"><label for="overlap">Teammate prefs</label>
+        <select id="overlap"><option value="any">Any</option><option value="none">No overlap</option><option value="partial">Partial overlap</option><option value="full">Full overlap</option></select></div>
+      <div class="likes"><div style="font-size:.9rem;margin-bottom:2px">Learner likes</div><div id="likes"></div></div>
+    </fieldset>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button id="run" class="primary">Run</button>
+      <button id="reseed">New seed</button>
+    </div>
+    <div id="err" role="alert"></div>
+    <fieldset>
+      <legend>State</legend>
+      <dl>
+        <dt>Step</dt><dd id="r-step">-</dd>
+        <dt>Return</dt><dd id="r-ret">-</dd>
+        <dt>Max reward</dt><dd id="r-max">-</dd>
+        <dt>Learner action</dt><dd id="r-act">-</dd>
+        <dt>Teammate action</dt><dd id="r-mact">-</dd>
+        <dt>Fruit left</dt><dd id="r-left">-</dd>
+        <dt>Teammate likes</dt><dd id="r-mlikes">-</dd>
+      </dl>
+    </fieldset>
+  </aside>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const ALL = ["apple", "orange", "pear", "mango", "plum"];
+  const G = 100, P = G + 1, ICON = 40, BAR = ["#ff0000", "#00ff00", "#0000ff"];
+  const canvas = $("board"), ctx = canvas.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const icons = {};
+  let M = null, ep = null, f = 0, timer = null;
+
+  // learner preference checkboxes follow the fruit-type count
+  const likes = [true, true, false, false, false];
+  function buildLikes() {
+    const n = Number($("types").value) || 1, box = $("likes");
+    box.innerHTML = "";
+    for (let i = 0; i < Math.min(5, Math.max(1, n)); i++) {
+      const l = document.createElement("label"), c = document.createElement("input");
+      c.type = "checkbox"; c.checked = !!likes[i];
+      c.addEventListener("change", () => { likes[i] = c.checked; });
+      l.append(c, " " + ALL[i]); box.append(l);
+    }
+  }
+  const likesString = () => ALL.slice(0, Number($("types").value)).map((_, i) => (likes[i] ? "1" : "0")).join("");
+
+  function badge(c, row, col, level) {
+    const cx = col * P + 0.75 * P, cy = P * row + 0.75 * P, r = G / 5;
+    c.fillStyle = "#fff"; c.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI * 2 * i / 6; const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a); i ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.closePath(); c.fill();
+    c.fillStyle = "#000"; c.font = "bold " + (ICON / 2) * (96 / 72) + 'px "Times New Roman", serif';
+    c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(level), cx, cy - 2);
+  }
+  function marker(c, row, col) {
+    const mx = col * P + P / 2, my = P * (row + 0.1), s = G / 5;
+    c.fillStyle = "#f00"; c.beginPath(); c.moveTo(mx, my); c.lineTo(mx - s, my - s); c.lineTo(mx + s, my - s); c.closePath(); c.fill();
+  }
+  function draw() {
+    if (!ep) return;
+    const N = M.grid_size, SIZE = 1 + N * P, frame = ep.frames[f];
+    if (canvas.width !== SIZE * dpr) { canvas.width = SIZE * dpr; canvas.height = SIZE * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, SIZE, SIZE);
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 4; ctx.beginPath();
+    for (let r = 0; r <= N; r++) { ctx.moveTo(0, P * r); ctx.lineTo(P * N, P * r); }
+    for (let k = 0; k <= N; k++) { ctx.moveTo(P * k + 1, 0); ctx.lineTo(P * k + 1, P * N); }
+    ctx.stroke();
+    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) ctx.drawImage(icons[M.fruit_names[ep.fruit_types[i]]], P * l[1], P * l[0] + 1, G, G); });
+    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) badge(ctx, l[0], l[1], ep.fruit_levels[i]); });
+    frame.locs.forEach((l) => ctx.drawImage(icons.agent, P * l[1], P * l[0] + 1, G, G));
+    frame.locs.forEach((l, a) => {
+      if (a === 0) marker(ctx, l[0], l[1]);
+      badge(ctx, l[0], l[1], ep.agent_levels[a]);
+      ctx.fillStyle = BAR[ep.agent_types[a] % 3]; ctx.fillRect(l[1] * P + 1, P * (l[0] + 1) - G / 8, G, G / 8);
+    });
+    $("scrub").value = f;
+    $("r-step").textContent = f + " / " + ep.steps;
+    $("r-ret").textContent = frame.ret.toFixed(2);
+    $("r-max").textContent = ep.max_reward.toFixed(1);
+    $("r-act").textContent = frame.action == null ? "-" : M.action_names[frame.action];
+    $("r-mact").textContent = frame.mate_action == null ? "-" : M.action_names[frame.mate_action];
+    $("r-left").textContent = frame.consumed.filter((v) => !v).length + " of " + M.n_fruits;
+    $("back").disabled = $("first").disabled = f === 0;
+    $("fwd").disabled = f === ep.steps;
+    $("play").textContent = timer ? "Pause" : (f === ep.steps ? "Replay" : "Play");
+  }
+  const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+  const go = (n) => { f = Math.max(0, Math.min(ep.steps, n)); draw(); };
+  function play() {
+    if (timer) { stop(); draw(); return; }
+    if (f >= ep.steps) f = 0;
+    timer = setInterval(() => { if (f >= ep.steps) { stop(); draw(); } else { go(f + 1); if (f >= ep.steps) { stop(); draw(); } } }, 350);
+  }
+
+
+  // ---------- JS port of src/environments/lbf/lbf.py (evaluation setting: no penalties) ----------
+  function rng32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const DIRS = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]];   // none, N, S, W, E, load
+  const ACTIONS = ["None", "North", "South", "West", "East", "Load"];
+  const prefsOf = (type, T) => Array.from({ length: T }, (_, t) => (type >> (T - 1 - t)) & 1);
+  const rint = (r, n) => Math.floor(r() * n);
+  const sgn = Math.sign;
+
+  function overlapKind(typeIdx, learnerPrefs, T) {
+    const p = prefsOf(typeIdx, T), shared = p.reduce((a, v, i) => a + v * learnerPrefs[i], 0);
+    return shared === 0 ? "none" : shared === learnerPrefs.reduce((a, b) => a + b, 0) ? "full" : "partial";
+  }
+
+  function makeEpisode(o) {
+    const { N, nF, T, steps, seed, policy, overlap, mate } = o;
+    const r = rng32(seed);
+    const learnerType = parseInt(o.likes, 2), lp = prefsOf(learnerType, T);
+    const allTypes = Array.from({ length: 1 << T }, (_, i) => i);
+    const pool = overlap === "any" ? allTypes : allTypes.filter((i) => overlapKind(i, lp, T) === overlap);
+    if (!pool.length) throw new Error("no teammate type gives '" + overlap + "' overlap with these preferences");
+    const mateType = pool[rint(r, pool.length)];
+    const types = [learnerType, mateType], prefs = types.map((t) => prefsOf(t, T));
+    const levels = [1, 1];
+
+    // agents: distinct random cells
+    const cells = Array.from({ length: N * N }, (_, i) => i);
+    for (let i = cells.length - 1; i > 0; i--) { const j = rint(r, i + 1); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    let locs = [0, 1].map((i) => [Math.floor(cells[i] / N), cells[i] % N]);
+
+    // fruits: types, levels in 1..sum(levels), spaced >= 3 apart (taxicab) while room remains
+    const fTypes = Array.from({ length: nF }, () => rint(r, T));
+    const fLevels = Array.from({ length: nF }, () => 1 + rint(r, levels[0] + levels[1]));
+    const fLocs = [];
+    for (let i = 0; i < nF; i++) {
+      let ok = [];
+      for (let c = 0; c < N * N; c++) {
+        const rc = [Math.floor(c / N), c % N];
+        if (locs.some((l) => l[0] === rc[0] && l[1] === rc[1])) continue;
+        if (fLocs.some((l) => Math.abs(l[0] - rc[0]) + Math.abs(l[1] - rc[1]) < 3)) continue;
+        ok.push(rc);
+      }
+      if (!ok.length) for (let c = 0; c < N * N; c++) ok.push([Math.floor(c / N), c % N]);
+      fLocs.push(ok[rint(r, ok.length)]);
+    }
+    let consumed = Array(nF).fill(false);
+
+    let maxReward = 0;
+    for (let i = 0; i < nF; i++) {
+      const uS = prefs[0][fTypes[i]] * fLevels[i], uN = prefs[1][fTypes[i]] * fLevels[i];
+      if (uS > 0 && (fLevels[i] <= levels[0] || uN > 0)) maxReward += uS;
+    }
+
+    const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+    const inb = (p) => p[0] >= 0 && p[1] >= 0 && p[0] < N && p[1] < N;
+    const centre = () => [Math.round((locs[0][0] + locs[1][0]) / 2 + 1e-9 * 0), Math.round((locs[0][1] + locs[1][1]) / 2)];
+
+    function loadOrMove(pos, fp) {
+      const adj = [[fp[0] - 1, fp[1]], [fp[0] + 1, fp[1]], [fp[0], fp[1] - 1], [fp[0], fp[1] + 1]];
+      let best = adj[0], bd = Infinity;
+      adj.forEach((a) => {
+        const occ = locs.some((l) => l[0] === a[0] && l[1] === a[1]) || fLocs.some((l) => l[0] === a[0] && l[1] === a[1]);
+        const d = inb(a) && !occ ? dist(a, pos) : Infinity;
+        if (d < bd) { bd = d; best = a; }
+      });
+      const dir = [sgn(best[0] - pos[0]), sgn(best[1] - pos[1])];
+      const vert = dir[0] === -1 ? 1 : dir[0] === 1 ? 2 : 0, horiz = dir[1] === -1 ? 3 : dir[1] === 1 ? 4 : 0;
+      let mv = r() < 0.5 ? vert : horiz;
+      if (mv === 0) mv = Math.max(vert, horiz);
+      return dist(fp, pos) === 1 ? 5 : mv;
+    }
+    const fruitVals = (a) => fLocs.map((_, i) => (consumed[i] ? 0 : fLevels[i] * prefs[a][fTypes[i]]));
+
+    function heuristic(a) {   // npc: from_centre, aware_of_prefs, not aware_of_level
+      const vals = fruitVals(a), mx = Math.max(...vals), start = centre();
+      let best = 0, bd = Infinity;
+      fLocs.forEach((fl, i) => {
+        const d = vals[i] < mx || vals[i] === 0 || consumed[i] ? Infinity : dist(fl, start);
+        if (d < bd) { bd = d; best = i; }
+      });
+      return bd === Infinity ? 0 : loadOrMove(locs[a], fLocs[best]);
+    }
+    function oracle() {
+      const own = fruitVals(0), tm = fruitVals(1);
+      const v = own.map((x, i) => (fLevels[i] <= levels[0] || tm[i] > 0 ? x : 0));
+      const mx = Math.max(...v), c = centre();
+      if (mx === 0) return 0;
+      let best = 0, bd = Infinity;
+      fLocs.forEach((fl, i) => { const d = v[i] === mx ? dist(fl, c) : Infinity; if (d < bd) { bd = d; best = i; } });
+      return loadOrMove(locs[0], fLocs[best]);
+    }
+
+    const snap = (ret, a, m) => ({ locs: locs.map((l) => l.slice()), consumed: consumed.slice(), ret, action: a, mate_action: m });
+    const frames = [snap(0, null, null)];
+    let ret = 0;
+    for (let t = 1; t <= steps; t++) {
+      const a0 = policy === "oracle" ? oracle() : rint(r, 6);
+      const a1 = mate === "random" ? rint(r, 6) : heuristic(1);
+      const acts = [a0, a1].map((a, i) => (inb([locs[i][0] + DIRS[a][0], locs[i][1] + DIRS[a][1]]) ? a : 0));
+      const newLocs = locs.map((l) => l.slice());
+      for (let i = 0; i < 2; i++) {
+        const m = [locs[i][0] + DIRS[acts[i]][0], locs[i][1] + DIRS[acts[i]][1]];
+        const occ = newLocs.some((l) => l[0] === m[0] && l[1] === m[1]) || fLocs.some((l, k) => !consumed[k] && l[0] === m[0] && l[1] === m[1]);
+        if (!occ) newLocs[i] = m;
+      }
+      const loading = acts.map((a) => (a === 5 ? 1 : 0)), newConsumed = consumed.slice();
+      for (let i = 0; i < nF; i++) {
+        const att = locs.map((l, a) => (dist(l, fLocs[i]) === 1 ? 1 : 0) * loading[a]);
+        const sum = att[0] * levels[0] + att[1] * levels[1];
+        if (sum >= fLevels[i] && !consumed[i]) { newConsumed[i] = true; ret += prefs[0][fTypes[i]] * fLevels[i] * att[0]; }
+      }
+      locs = newLocs; consumed = newConsumed;
+      frames.push(snap(ret, acts[0], acts[1]));
+      if (consumed.every(Boolean)) break;
+    }
+    return {
+      meta: { grid_size: N, n_fruits: nF, fruit_names: ALL.slice(0, T), action_names: ACTIONS },
+      episode: { seed, steps: frames.length - 1, max_reward: maxReward, likes: prefs, agent_types: types,
+        agent_levels: levels, fruit_locs: fLocs, fruit_types: fTypes, fruit_levels: fLevels, frames },
+    };
+  }
+
+  function run() {
+    stop(); $("err").textContent = "";
+    try {
+      const num = (id, lo, hi) => { const v = Number($(id).value); if (!Number.isInteger(v) || v < lo || v > hi) throw new Error($(id).previousElementSibling ? $(id).previousElementSibling.textContent + " must be " + lo + "-" + hi : id); return v; };
+      const o = { N: num("grid", 3, 15), nF: num("fruits", 1, 12), T: num("types", 1, 5), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
+        policy: $("policy").value, overlap: $("overlap").value, mate: $("mate").value, likes: likesString() };
+      if (!o.likes.includes("1")) throw new Error("the learner must like at least one fruit type");
+      if (o.nF + 2 > o.N * o.N) throw new Error("too many fruits for this grid");
+      const data = makeEpisode(o);
+      M = data.meta; ep = data.episode; f = 0;
+      $("scrub").max = ep.steps;
+      $("r-mlikes").textContent = M.fruit_names.filter((_, i) => ep.likes[1][i]).join(", ") || "nothing";
+      ["play", "scrub"].forEach((id) => ($(id).disabled = false));
+      draw();
+    } catch (e) { $("err").textContent = e.message; }
+  }
+
+  $("types").addEventListener("input", buildLikes);
+  $("run").addEventListener("click", run);
+  $("reseed").addEventListener("click", () => { $("seed").value = Math.floor(Math.random() * 1e6); run(); });
+  $("play").addEventListener("click", play);
+  $("back").addEventListener("click", () => { stop(); go(f - 1); });
+  $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
+  $("first").addEventListener("click", () => { stop(); go(0); });
+  $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
+
+  buildLikes();
+  Promise.all(ALL.concat("agent").map((n) => new Promise((ok, bad) => {
+    const i = new Image(); i.onload = () => { icons[n] = i; ok(); }; i.onerror = () => bad(new Error(n)); i.src = "icons/" + n + ".png";
+  }))).then(run).catch((e) => ($("err").textContent = "Could not load icon " + e.message));
+})();
+</script>
+</body>
+</html>

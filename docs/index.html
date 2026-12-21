@@ -52,6 +52,7 @@
 </head>
 <body>
 <main class="wrap">
+  <p style="margin:0 0 10px"><a href="sim.html">Live simulator (random / oracle agents)</a></p>
   <h1>LBF episode viewer</h1>
   <p class="lede">Episodes recorded from this repo's own <code>LBFEnv</code> and replayed here, drawn the way <code>rendering.py</code> draws them. The red triangle marks the learner; the number on each agent and fruit is its level.</p>
 
@@ -317,7 +318,7 @@
       $("provenance").innerHTML = "Recorded with <code>scripts/export_lbf_episodes.py</code> from <code>src/environments/lbf/lbf.py</code>" +
         (M.commit ? " at commit <code>" + M.commit + "</code>" : "") + ", " + M.episodes_per_cell +
         " boards per policy and teammate type, evaluation setting (no step or load penalties). " +
-        "The same board number is the same layout under every policy. These are the repo's reference and random policies; a trained <code>new_6</code> agent is not included.";
+        "The same board number is the same layout under every policy. <code>new_6</code> was trained from scratch by the export script for " + (M.new_6_train_steps || 0).toLocaleString() + " steps, using the scripted fruit-approach controller instead of a behaviour-cloning checkpoint; oracle and random are the repo's reference policies.";
     })
     .catch((err) => showError("Could not load an icon (" + err.message + "). Run the export script so docs/icons/ is filled, then reload."));
 })();
