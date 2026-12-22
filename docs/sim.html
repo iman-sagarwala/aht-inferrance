@@ -48,7 +48,7 @@
       <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
       <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
-      <div class="row"><label for="obst">Blocks</label><input id="obst" type="number" min="0" max="300" value="6"></div>
+      <div class="row"><label for="obst">Blocks <b id="obst-v">6</b></label><input id="obst" type="range" min="0" max="300" value="6"></div>
       <div class="row"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
       <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
       <div class="row"><label for="seed">Seed</label><input id="seed" type="number" min="0" value="0"></div>
@@ -320,7 +320,7 @@
   $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
   $("first").addEventListener("click", () => { stop(); go(0); });
   $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
-  ["grid", "fruits"].forEach((id) => {
+  ["grid", "fruits", "obst"].forEach((id) => {
     const show = () => ($(id + "-v").textContent = $(id).value);
     $(id).addEventListener("input", () => { show(); run(); });
     show();
