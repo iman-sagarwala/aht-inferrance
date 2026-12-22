@@ -46,7 +46,8 @@
     <fieldset>
       <legend>Environment</legend>
       <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
-      <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
+      <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
+      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
       <div class="row"><label for="obst">Blocks</label><input id="obst" type="number" min="0" max="300" value="6"></div>
       <div class="row"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
       <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
@@ -86,7 +87,8 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const ALL = ["apple", "orange", "pear", "mango", "plum"];
-  G = 100, P = G + 1, const ICON = 40, BAR = ["#ff0000", "#00ff00", "#0000ff"];
+  let G = 100, P = G + 1;   // cell size and pitch in px; shrunk for big grids in run()
+  const ICON = 40, BAR = ["#ff0000", "#00ff00", "#0000ff"];
   const canvas = $("board"), ctx = canvas.getContext("2d");
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const icons = {};
@@ -295,7 +297,7 @@
     stop(); $("err").textContent = "";
     try {
       const num = (id, lo, hi) => { const v = Number($(id).value); if (!Number.isInteger(v) || v < lo || v > hi) throw new Error($(id).previousElementSibling ? $(id).previousElementSibling.textContent + " must be " + lo + "-" + hi : id); return v; };
-      const o = { N: num("grid", 3, 50), nF: num("fruits", 1, 12), T: num("types", 1, 5), nO: num("obst", 0, 40), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
+      const o = { N: num("grid", 3, 50), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: num("obst", 0, 300), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
         policy: $("policy").value, overlap: $("overlap").value, mate: $("mate").value, likes: likesString() };
       if (!o.likes.includes("1")) throw new Error("the learner must like at least one fruit type");
       if (o.nF + o.nO + 2 > o.N * o.N) throw new Error("too many fruits and blocks for this grid");
@@ -318,7 +320,7 @@
   $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
   $("first").addEventListener("click", () => { stop(); go(0); });
   $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
-    ["grid", "fruits"].forEach((id) => {          // <-- your snippet goes here
+  ["grid", "fruits"].forEach((id) => {
     const show = () => ($(id + "-v").textContent = $(id).value);
     $(id).addEventListener("input", () => { show(); run(); });
     show();
