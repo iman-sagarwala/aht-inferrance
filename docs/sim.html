@@ -294,7 +294,7 @@ let locs = Array.from({ length: nA }, (_, i) => [Math.floor(cells[i] / N), cells
     stop(); $("err").textContent = "";
     try {
       const num = (id, lo, hi) => { const v = Number($(id).value); if (!Number.isInteger(v) || v < lo || v > hi) throw new Error($(id).previousElementSibling ? $(id).previousElementSibling.textContent + " must be " + lo + "-" + hi : id); return v; };
-      const o = { N: num("grid", 3, 50), nA: num("agents", 2, 12), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: num("obst", 0, 300), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
+      const o = { N: num("grid", 3, 50), nA: num("agents", 2, 25), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: num("obst", 0, 300), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
         policy: $("policy").value, overlap: $("overlap").value, mate: $("mate").value, likes: likesString() };
       if (!o.likes.includes("1")) throw new Error("the learner must like at least one fruit type");
       if (o.nF + o.nO + o.nA > o.N * o.N) throw new Error("too many fruits and blocks for this grid");
