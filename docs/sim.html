@@ -46,6 +46,7 @@
     <fieldset>
       <legend>Environment</legend>
       <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
+      <div class="row"><label for="agents">Number of agents <b id="grid-v">8</b></label><input id="grid" type="range" min="2" max="12" value="4"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
       <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
       <div class="row"><label for="obst">Blocks <b id="obst-v">6</b></label><input id="obst" type="range" min="0" max="300" value="6"></div>
@@ -298,10 +299,10 @@
     stop(); $("err").textContent = "";
     try {
       const num = (id, lo, hi) => { const v = Number($(id).value); if (!Number.isInteger(v) || v < lo || v > hi) throw new Error($(id).previousElementSibling ? $(id).previousElementSibling.textContent + " must be " + lo + "-" + hi : id); return v; };
-      const o = { N: num("grid", 3, 50), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: num("obst", 0, 300), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
+      const o = { N: num("grid", 3, 50), nA: num("agents", 2, 12), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: num("obst", 0, 300), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9),
         policy: $("policy").value, overlap: $("overlap").value, mate: $("mate").value, likes: likesString() };
       if (!o.likes.includes("1")) throw new Error("the learner must like at least one fruit type");
-      if (o.nF + o.nO + 2 > o.N * o.N) throw new Error("too many fruits and blocks for this grid");
+      if (nF + o.nO + o.nA > o.N * o.N.) throw new Error("too many fruits and blocks for this grid");
       const data = makeEpisode(o);
       M = data.meta; ep = data.episode; f = 0;
       G = Math.max(14, Math.min(100, Math.floor(800 / M.grid_size) - 1)); P = G + 1;
@@ -321,7 +322,7 @@
   $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
   $("first").addEventListener("click", () => { stop(); go(0); });
   $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
-  ["grid", "fruits", "obst"].forEach((id) => {
+  ["grid", "fruits", "obst", "agents"].forEach((id) => {
     const show = () => ($(id + "-v").textContent = $(id).value);
     $(id).addEventListener("input", () => { show(); run(); });
     show();
