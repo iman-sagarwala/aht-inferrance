@@ -176,25 +176,21 @@
   }
 
   function makeEpisode(o) {
-    const { N, nF, T, steps, seed, policy, overlap, mate } = o;
+    const { N, nF, nA, T, steps, seed, policy, overlap, mate } = o;
     const r = rng32(seed);
     const learnerType = parseInt(o.likes, 2), lp = prefsOf(learnerType, T);
     const allTypes = Array.from({ length: 1 << T }, (_, i) => i);
     const pool = overlap === "any" ? allTypes : allTypes.filter((i) => overlapKind(i, lp, T) === overlap);
     if (!pool.length) throw new Error("no teammate type gives '" + overlap + "' overlap with these preferences");
-    const mateType = pool[rint(r, pool.length)];
-    const types = [learnerType, mateType], prefs = types.map((t) => prefsOf(t, T));
-    const maxLvl = 4;   // or read from a new slider
-    const levels = [1 + rint(r, maxLvl), 1 + rint(r, maxLvl)];
-
+    const types = [learnerType, ...Array.from({ length: nA - 1 }, () => pool[rint(r, pool.length)])], prefs = types.map((t) => prefsOf(t, T));    const maxLvl = 4;   // or read from a new slider
+    const levels = Array.from({ length: nA }, () => 1 + rint(r, maxLvl));
     // blocks: random cells (they stop movement). Agents and fruit never start on one.
     const shuffled = Array.from({ length: N * N }, (_, i) => i);
     for (let i = shuffled.length - 1; i > 0; i--) { const j = rint(r, i + 1); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
     const blocks = shuffled.slice(0, o.nO).map((c) => [Math.floor(c / N), c % N]);
     const isBlock = (p) => blocks.some((b) => b[0] === p[0] && b[1] === p[1]);
     const cells = shuffled.slice(o.nO);   // remaining cells, already in random order
-    let locs = [0, 1].map((i) => [Math.floor(cells[i] / N), cells[i] % N]);
-
+let locs = Array.from({ length: nA }, (_, i) => [Math.floor(cells[i] / N), cells[i] % N]);
     // fruits: types, levels in 1..sum(levels), spaced >= 3 apart (taxicab) while room remains
     const fTypes = Array.from({ length: nF }, () => rint(r, T));
     const fLevels = Array.from({ length: nF }, () => 1 + rint(r, 2*maxLvl - 1));
@@ -270,10 +266,9 @@
     let ret = 0;
     for (let t = 1; t <= steps; t++) {
       const a0 = policy === "oracle" ? oracle() : rint(r, 6);
-      const a1 = mate === "random" ? rint(r, 6) : heuristic(1);
-      const acts = [a0, a1].map((a, i) => (() => { const t = [locs[i][0] + DIRS[a][0], locs[i][1] + DIRS[a][1]]; return inb(t) && !isBlock(t) ? a : 0; })());
+      const acts = [a0, ...Array.from({ length: nA - 1 }, (_, k) => (mate === "random" ? rint(r, 6) : heuristic(k + 1)))].map((a, i) => (() => { const t = [locs[i][0] + DIRS[a][0], locs[i][1] + DIRS[a][1]]; return inb(t) && !isBlock(t) ? a : 0; })());
       const newLocs = locs.map((l) => l.slice());
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < nA; i++) {
         const m = [locs[i][0] + DIRS[acts[i]][0], locs[i][1] + DIRS[acts[i]][1]];
         const occ = newLocs.some((l) => l[0] === m[0] && l[1] === m[1]) || fLocs.some((l, k) => !consumed[k] && l[0] === m[0] && l[1] === m[1]);
         if (!occ) newLocs[i] = m;
@@ -281,7 +276,7 @@
       const loading = acts.map((a) => (a === 5 ? 1 : 0)), newConsumed = consumed.slice();
       for (let i = 0; i < nF; i++) {
         const att = locs.map((l, a) => (dist(l, fLocs[i]) === 1 ? 1 : 0) * loading[a]);
-        const sum = att[0] * levels[0] + att[1] * levels[1];
+        const sum = att.reduce((s, x, a) => s + x * levels[a], 0);
         if (sum >= fLevels[i] && !consumed[i]) { newConsumed[i] = true; ret += prefs[0][fTypes[i]] * fLevels[i] * att[0]; }
       }
       locs = newLocs; consumed = newConsumed;
