@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LBF setup</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: #fff; color: #111; font: 15px/1.5 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  h1 { font-size: 1.4rem; margin: 0 0 14px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 640px) 300px; gap: 24px; align-items: start; }
+  @media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  canvas { display: block; width: 100%; max-width: 640px; height: auto; border: 1px solid #eee; }
+  fieldset { border: 1px solid #ddd; border-radius: 4px; margin: 0 0 14px; padding: 10px 14px 12px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; }
+  .row label { font-size: 0.9rem; }
+  input[type=number], select { font: inherit; padding: 4px 6px; border: 1px solid #bbb; border-radius: 4px; width: 110px; background: #fff; }
+  .likes label { margin-right: 10px; white-space: nowrap; }
+  button { font: inherit; padding: 7px 12px; border: 1px solid #bbb; background: #fff; border-radius: 4px; cursor: pointer; }
+  button.primary { background: #111; color: #fff; border-color: #111; }
+  button:disabled { opacity: .4; cursor: default; }
+  .transport { display: flex; gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; }
+  input[type=range] { width: 100%; max-width: 640px; display: block; }
+  .row input[type=range] { width: 130px; display: inline-block; margin: 0; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 0.9rem; }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
+  .row input[type=checkbox] { width: auto; margin: 0; }
+  .wide { max-width: 1000px; margin-top: 18px; }
+  .hint { color: #555; font-size: .85rem; margin: 0 0 8px; max-width: 80ch; }
+  table.agents-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  .agents-table th, .agents-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #eee; vertical-align: middle; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; color: #fff; font-size: .78rem; }
+  .tag-l { background: #1a56db; } .tag-s { background: #6b7280; }
+  pre { background: #f6f6f6; border: 1px solid #e3e3e3; border-radius: 4px; padding: 10px 12px; overflow: auto; max-height: 340px; font-size: .8rem; margin: 8px 0; }
+  .out-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+  h3 { font-size: .95rem; margin: 14px 0 4px; }
+  ul#compat { margin: 4px 0 0; padding-left: 20px; font-size: .88rem; }
+  ul#compat li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<h1>LBF setup</h1>
+<p style="margin:-8px 0 14px;color:#555;max-width:78ch">Set up a run before you launch it: how many agents, which are <b>learned</b> (blue tag <b>L</b>) and which are <b>scripted</b> (grey tag <b>S</b>), their levels and fruit preferences, the board, and the training options. The board is a preview only: learned agents move randomly because nothing is trained here. The result is a config you can copy or download. <a href="sim.html">Back to the simulator</a></p>
+<div class="layout">
+  <section>
+    <canvas id="board"></canvas>
+    <div class="transport">
+      <button id="play" class="primary" disabled>Play</button>
+      <button id="back" disabled>&#9664; Back</button>
+      <button id="fwd" disabled>Step &#9654;</button>
+      <button id="first" disabled>Restart</button>
+    </div>
+    <input id="scrub" type="range" min="0" max="0" value="0">
+  </section>
+  <aside>
+    <fieldset>
+      <legend>Environment</legend>
+      <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
+      <div class="row"><label for="agents">Number of agents <b id="agents-v">2</b></label><input id="agents" type="range" min="2" max="12" value="2"></div>
+      <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
+      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
+      <div class="row"><label for="obst">Blocks <b id="obst-v">6</b></label><input id="obst" type="range" min="0" max="300" value="6"></div>
+      <div class="row"><label for="blockc">Block colour</label><input id="blockc" class="cfg-draw" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
+      <div class="row"><label for="steps">Max steps</label><input id="steps" class="cfg-run" type="number" min="5" max="300" value="30"></div>
+      <div class="row"><label for="seed">Preview seed</label><input id="seed" class="cfg-run" type="number" min="0" value="0"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Learned vs scripted</legend>
+      <div class="row"><label for="learned">Learned agents <b id="learned-v">1</b></label><input id="learned" type="range" min="1" max="2" value="1"></div>
+      <div class="hint" style="margin:2px 0 6px">The first K agents are learned, the rest scripted (the heuristic teammate).</div>
+      <div class="row"><label for="fromc">Scripted: from centre</label><input id="fromc" class="cfg-run" type="checkbox" checked></div>
+      <div class="row"><label for="awarel">Scripted: aware of level</label><input id="awarel" class="cfg-run" type="checkbox"></div>
+      <div class="row"><label for="awarep">Scripted: aware of prefs</label><input id="awarep" class="cfg-run" type="checkbox" checked></div>
+    </fieldset>
+    <fieldset>
+      <legend>Training</legend>
+      <div class="row"><label for="algo">Algorithm</label>
+        <select id="algo" class="cfg-out"><option value="new_6">new_6</option><option value="new_5">new_5</option><option value="liam">liam</option><option value="ppo">ppo</option></select></div>
+      <div class="row"><label for="timesteps">Timesteps</label><input id="timesteps" class="cfg-out" type="number" min="1000" step="100000" value="10000000"></div>
+      <div class="row"><label for="nseeds">Seeds</label><input id="nseeds" class="cfg-out" type="number" min="1" max="50" value="1"></div>
+      <div class="row"><label for="evaleps">Eval episodes</label><input id="evaleps" class="cfg-out" type="number" min="1" max="100000" value="1000"></div>
+      <div class="row"><label for="shared">One shared policy</label><input id="shared" class="cfg-out" type="checkbox" checked></div>
+    </fieldset>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button id="run" class="primary">Preview</button>
+      <button id="reseed">New seed</button>
+    </div>
+    <div id="err" role="alert"></div>
+    <fieldset>
+      <legend>State</legend>
+      <dl>
+        <dt>Step</dt><dd id="r-step">-</dd>
+        <dt>Return (agent 0)</dt><dd id="r-ret">-</dd>
+        <dt>Max reward (agent 0)</dt><dd id="r-max">-</dd>
+        <dt>Agent 0 action</dt><dd id="r-act">-</dd>
+        <dt>Agent 1 action</dt><dd id="r-mact">-</dd>
+        <dt>Fruit left</dt><dd id="r-left">-</dd>
+      </dl>
+    </fieldset>
+  </aside>
+</div>
+<div class="wide">
+  <fieldset>
+    <legend>Agents</legend>
+    <p class="hint">One row per agent. "Random prefs" draws a fresh preference pattern for that agent each episode instead of using the ticked fruits. Levels decide how much an agent adds towards collecting a fruit.</p>
+    <table class="agents-table">
+      <thead><tr><th>#</th><th>Role</th><th>Level</th><th>Likes</th><th>Random prefs</th></tr></thead>
+      <tbody id="agent-rows"></tbody>
+    </table>
+  </fieldset>
+  <fieldset>
+    <legend>Setup output</legend>
+    <div class="out-buttons"><button id="copy">Copy JSON</button><button id="download">Download setup.json</button></div>
+    <pre id="cfg"></pre>
+    <h3>Command</h3>
+    <pre id="cmd"></pre>
+    <h3>What the current Python code cannot do yet</h3>
+    <ul id="compat"></ul>
+  </fieldset>
+</div>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const ALL = ["apple", "orange", "pear", "mango", "plum"];
+  let G = 100, P = G + 1;   // cell size and pitch in px; shrunk for big grids in run()
+  const ICON = 40, BAR = ["#ff0000", "#00ff00", "#0000ff"];
+  const canvas = $("board"), ctx = canvas.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const icons = {};
+  let M = null, ep = null, f = 0, timer = null;
+
+  // ---------- setup state (saved in this browser) ----------
+  const KEY = "lbf_setup_v1";
+  const SAVE_IDS = ["grid", "agents", "fruits", "types", "obst", "blockc", "steps", "seed", "learned", "algo", "timesteps", "nseeds", "evaleps", "shared", "fromc", "awarel", "awarep"];
+  const MAXA = 12;
+  const agentsState = Array.from({ length: MAXA }, () => ({ level: 1, prefs: [1, 1, 0, 0, 0], random: false }));
+  const getv = (id) => ($(id).type === "checkbox" ? $(id).checked : $(id).value);
+  function save() {
+    try { const v = {}; SAVE_IDS.forEach((id) => (v[id] = getv(id))); localStorage.setItem(KEY, JSON.stringify({ v, agents: agentsState })); } catch (e) {}
+  }
+  function restore() {
+    try {
+      const st = JSON.parse(localStorage.getItem(KEY) || "null"); if (!st) return;
+      SAVE_IDS.forEach((id) => { if (st.v && id in st.v) { if ($(id).type === "checkbox") $(id).checked = !!st.v[id]; else $(id).value = st.v[id]; } });
+      (st.agents || []).slice(0, MAXA).forEach((a, i) => Object.assign(agentsState[i], a));
+    } catch (e) {}
+  }
+  const nLearned = () => Math.min(Number($("learned").value), Number($("agents").value));
+
+  function buildTable() {
+    const nA = Number($("agents").value), T = Number($("types").value), tb = $("agent-rows");
+    tb.innerHTML = "";
+    for (let a = 0; a < nA; a++) {
+      const st = agentsState[a], learned = a < nLearned(), tr = document.createElement("tr");
+      const cell = (...kids) => { const c = document.createElement("td"); c.append(...kids); tr.append(c); };
+      cell(String(a));
+      const role = document.createElement("span"); role.className = "tag " + (learned ? "tag-l" : "tag-s"); role.textContent = learned ? "Learned" : "Scripted"; cell(role);
+      const lv = document.createElement("input"); lv.type = "number"; lv.min = 1; lv.max = 9; lv.value = st.level; lv.style.width = "64px";
+      lv.addEventListener("change", () => { st.level = Math.max(1, Math.min(9, Math.round(Number(lv.value)) || 1)); lv.value = st.level; changed(); });
+      cell(lv);
+      const likesCell = document.createElement("span");
+      for (let i = 0; i < T; i++) {
+        const l = document.createElement("label"), c = document.createElement("input");
+        c.type = "checkbox"; c.checked = !!st.prefs[i]; c.disabled = st.random; l.style.marginRight = "10px"; l.style.whiteSpace = "nowrap";
+        c.addEventListener("change", () => { st.prefs[i] = c.checked ? 1 : 0; changed(); });
+        l.append(c, " " + ALL[i]); likesCell.append(l);
+      }
+      cell(likesCell);
+      const rnd = document.createElement("input"); rnd.type = "checkbox"; rnd.checked = st.random;
+      rnd.addEventListener("change", () => { st.random = rnd.checked; buildTable(); changed(); });
+      cell(rnd);
+      tb.append(tr);
+    }
+  }
+
+  function badge(c, row, col, level) {
+    const cx = col * P + 0.75 * P, cy = P * row + 0.75 * P, r = G / 5;
+    c.fillStyle = "#fff"; c.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI * 2 * i / 6; const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a); i ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.closePath(); c.fill();
+    c.fillStyle = "#000"; c.font = "bold " + (ICON / 2) * (96 / 72) * (G / 100) + 'px "Times New Roman", serif';
+    c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(level), cx, cy - 2);
+  }
+  function marker(c, row, col) {
+    const mx = col * P + P / 2, my = P * (row + 0.1), s = G / 5;
+    c.fillStyle = "#f00"; c.beginPath(); c.moveTo(mx, my); c.lineTo(mx - s, my - s); c.lineTo(mx + s, my - s); c.closePath(); c.fill();
+  }
+  function roleTag(c, row, col, role, a) {
+    const s = G / 3.2, x = col * P + 3, y = row * P + 4;
+    c.fillStyle = role === "learned" ? "#1a56db" : "#6b7280"; c.fillRect(x, y, s * 1.7, s);
+    c.fillStyle = "#fff"; c.font = "bold " + Math.max(8, s * 0.72) + "px sans-serif"; c.textAlign = "left"; c.textBaseline = "middle";
+    c.fillText((role === "learned" ? "L" : "S") + a, x + 3, y + s / 2);
+  }
+  function draw() {
+    if (!ep) return;
+    const N = M.grid_size, SIZE = 1 + N * P, frame = ep.frames[f];
+    if (canvas.width !== SIZE * dpr) { canvas.width = SIZE * dpr; canvas.height = SIZE * dpr; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, SIZE, SIZE);
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 4; ctx.beginPath();
+    for (let r = 0; r <= N; r++) { ctx.moveTo(0, P * r); ctx.lineTo(P * N, P * r); }
+    for (let k = 0; k <= N; k++) { ctx.moveTo(P * k + 1, 0); ctx.lineTo(P * k + 1, P * N); }
+    ctx.stroke();
+    ctx.fillStyle = $("blockc").value; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 3;
+    (ep.blocks || []).forEach((b) => { ctx.fillRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); ctx.strokeRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); });
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
+    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) ctx.drawImage(icons[M.fruit_names[ep.fruit_types[i]]], P * l[1], P * l[0] + 1, G, G); });
+    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) badge(ctx, l[0], l[1], ep.fruit_levels[i]); });
+    frame.locs.forEach((l) => ctx.drawImage(icons.agent, P * l[1], P * l[0] + 1, G, G));
+    frame.locs.forEach((l, a) => {
+      roleTag(ctx, l[0], l[1], ep.roles[a], a);
+      badge(ctx, l[0], l[1], ep.agent_levels[a]);
+      ctx.fillStyle = BAR[ep.agent_types[a] % 3]; ctx.fillRect(l[1] * P + 1, P * (l[0] + 1) - G / 8, G, G / 8);
+    });
+    $("scrub").value = f;
+    $("r-step").textContent = f + " / " + ep.steps;
+    $("r-ret").textContent = frame.ret.toFixed(2);
+    $("r-max").textContent = ep.max_reward.toFixed(1);
+    $("r-act").textContent = frame.action == null ? "-" : M.action_names[frame.action];
+    $("r-mact").textContent = frame.mate_action == null ? "-" : M.action_names[frame.mate_action];
+    $("r-left").textContent = frame.consumed.filter((v) => !v).length + " of " + M.n_fruits;
+    $("back").disabled = $("first").disabled = f === 0;
+    $("fwd").disabled = f === ep.steps;
+    $("play").textContent = timer ? "Pause" : (f === ep.steps ? "Replay" : "Play");
+  }
+  const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+  const go = (n) => { f = Math.max(0, Math.min(ep.steps, n)); draw(); };
+  function play() {
+    if (timer) { stop(); draw(); return; }
+    if (f >= ep.steps) f = 0;
+    timer = setInterval(() => { if (f >= ep.steps) { stop(); draw(); } else { go(f + 1); if (f >= ep.steps) { stop(); draw(); } } }, 350);
+  }
+
+
+  // ---------- JS port of src/environments/lbf/lbf.py (evaluation setting: no penalties) ----------
+  function rng32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const DIRS = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [0, 0]];   // none, N, S, W, E, load
+  const ACTIONS = ["None", "North", "South", "West", "East", "Load"];
+  const prefsOf = (type, T) => Array.from({ length: T }, (_, t) => (type >> (T - 1 - t)) & 1);
+  const rint = (r, n) => Math.floor(r() * n);
+  const sgn = Math.sign;
+
+  function overlapKind(typeIdx, learnerPrefs, T) {
+    const p = prefsOf(typeIdx, T), shared = p.reduce((a, v, i) => a + v * learnerPrefs[i], 0);
+    return shared === 0 ? "none" : shared === learnerPrefs.reduce((a, b) => a + b, 0) ? "full" : "partial";
+  }
+
+  function makeEpisode(o) {
+    const { N, nF, nA, T, steps, seed } = o;
+    const r = rng32(seed);
+    const types = o.agentCfg.map((c) => (c.random ? rint(r, 1 << T) : parseInt(c.prefs.map(Number).join(""), 2)));
+    const prefs = types.map((t) => prefsOf(t, T));
+    const levels = o.agentCfg.map((c) => c.level);
+    const levelSum = levels.reduce((s2, x) => s2 + x, 0);
+    // blocks: random cells (they stop movement). Agents and fruit never start on one.
+    const shuffled = Array.from({ length: N * N }, (_, i) => i);
+    for (let i = shuffled.length - 1; i > 0; i--) { const j = rint(r, i + 1); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
+    const blocks = shuffled.slice(0, o.nO).map((c) => [Math.floor(c / N), c % N]);
+    const isBlock = (p) => blocks.some((b) => b[0] === p[0] && b[1] === p[1]);
+    const cells = shuffled.slice(o.nO);   // remaining cells, already in random order
+let locs = Array.from({ length: nA }, (_, i) => [Math.floor(cells[i] / N), cells[i] % N]);
+    // fruits: types, levels in 1..sum(levels), spaced >= 3 apart (taxicab) while room remains
+    const fTypes = Array.from({ length: nF }, () => rint(r, T));
+    const fLevels = Array.from({ length: nF }, () => 1 + rint(r, levelSum));
+    const fLocs = [];
+    for (let i = 0; i < nF; i++) {
+      let ok = [];
+      for (let c = 0; c < N * N; c++) {
+        const rc = [Math.floor(c / N), c % N];
+        if (locs.some((l) => l[0] === rc[0] && l[1] === rc[1]) || isBlock(rc)) continue;
+        if (fLocs.some((l) => Math.abs(l[0] - rc[0]) + Math.abs(l[1] - rc[1]) < 3)) continue;
+        ok.push(rc);
+      }
+      if (!ok.length) for (let c = 0; c < N * N; c++) { const rc = [Math.floor(c / N), c % N]; if (!isBlock(rc)) ok.push(rc); }
+      fLocs.push(ok[rint(r, ok.length)]);
+    }
+    let consumed = Array(nF).fill(false);
+
+    let maxReward = 0;
+    for (let i = 0; i < nF; i++) {
+      const uS = prefs[0][fTypes[i]] * fLevels[i], uN = prefs[1][fTypes[i]] * fLevels[i];
+      if (uS > 0 && (fLevels[i] <= levels[0] || uN > 0)) maxReward += uS;
+    }
+
+    const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+    const inb = (p) => p[0] >= 0 && p[1] >= 0 && p[0] < N && p[1] < N;
+    const centre = () => [Math.round((locs[0][0] + locs[1][0]) / 2 + 1e-9 * 0), Math.round((locs[0][1] + locs[1][1]) / 2)];
+
+    function loadOrMove(pos, fp) {
+      const adj = [[fp[0] - 1, fp[1]], [fp[0] + 1, fp[1]], [fp[0], fp[1] - 1], [fp[0], fp[1] + 1]];
+      let best = adj[0], bd = Infinity;
+      adj.forEach((a) => {
+        const occ = locs.some((l) => l[0] === a[0] && l[1] === a[1]) || fLocs.some((l) => l[0] === a[0] && l[1] === a[1]) || isBlock(a);
+        const d = inb(a) && !occ ? dist(a, pos) : Infinity;
+        if (d < bd) { bd = d; best = a; }
+      });
+      const dir = [sgn(best[0] - pos[0]), sgn(best[1] - pos[1])];
+      const vert = dir[0] === -1 ? 1 : dir[0] === 1 ? 2 : 0, horiz = dir[1] === -1 ? 3 : dir[1] === 1 ? 4 : 0;
+      let mv = r() < 0.5 ? vert : horiz;
+      if (mv === 0) mv = Math.max(vert, horiz);
+      return dist(fp, pos) === 1 ? 5 : mv;
+    }
+    // scripted agents sidestep a block instead of bumping into it
+    function dodge(pos, a) {
+      if (a < 1 || a > 4) return a;
+      const t = [pos[0] + DIRS[a][0], pos[1] + DIRS[a][1]];
+      if (inb(t) && !isBlock(t)) return a;
+      const free = [1, 2, 3, 4].filter((k) => { const q = [pos[0] + DIRS[k][0], pos[1] + DIRS[k][1]]; return inb(q) && !isBlock(q); });
+      return free.length ? free[rint(r, free.length)] : 0;
+    }
+    const fruitVals = (a) => fLocs.map((_, i) => (consumed[i] ? 0 : fLevels[i] * prefs[a][fTypes[i]]));
+
+    function heuristic(a) {   // npc: from_centre, aware_of_prefs, not aware_of_level
+      const vals = fruitVals(a), mx = o.awarePrefs ? Math.max(...vals) : Math.min(...vals), start = o.fromCentre ? centre() : locs[a];
+      let best = 0, bd = Infinity;
+      fLocs.forEach((fl, i) => {
+        const d = vals[i] < mx || vals[i] === 0 || consumed[i] || (o.awareLevel && fLevels[i] > levels[a]) ? Infinity : dist(fl, start);
+        if (d < bd) { bd = d; best = i; }
+      });
+      return bd === Infinity ? 0 : dodge(locs[a], loadOrMove(locs[a], fLocs[best]));
+    }
+    function oracle() {
+      const own = fruitVals(0), tm = fruitVals(1);
+      const v = own.map((x, i) => (fLevels[i] <= levels[0] || tm[i] > 0 ? x : 0));
+      const mx = Math.max(...v), c = centre();
+      if (mx === 0) return 0;
+      let best = 0, bd = Infinity;
+      fLocs.forEach((fl, i) => { const d = v[i] === mx ? dist(fl, c) : Infinity; if (d < bd) { bd = d; best = i; } });
+      return dodge(locs[0], loadOrMove(locs[0], fLocs[best]));
+    }
+
+    const snap = (ret, a, m) => ({ locs: locs.map((l) => l.slice()), consumed: consumed.slice(), ret, action: a, mate_action: m });
+    const frames = [snap(0, null, null)];
+    let ret = 0;
+    for (let t = 1; t <= steps; t++) {
+      const acts = o.agentCfg.map((c, a) => (c.role === "learned" ? rint(r, 6) : heuristic(a))).map((a, i) => (() => { const t = [locs[i][0] + DIRS[a][0], locs[i][1] + DIRS[a][1]]; return inb(t) && !isBlock(t) ? a : 0; })());
+      const newLocs = locs.map((l) => l.slice());
+      for (let i = 0; i < nA; i++) {
+        const m = [locs[i][0] + DIRS[acts[i]][0], locs[i][1] + DIRS[acts[i]][1]];
+        const occ = newLocs.some((l) => l[0] === m[0] && l[1] === m[1]) || fLocs.some((l, k) => !consumed[k] && l[0] === m[0] && l[1] === m[1]);
+        if (!occ) newLocs[i] = m;
+      }
+      const loading = acts.map((a) => (a === 5 ? 1 : 0)), newConsumed = consumed.slice();
+      for (let i = 0; i < nF; i++) {
+        const att = locs.map((l, a) => (dist(l, fLocs[i]) === 1 ? 1 : 0) * loading[a]);
+        const sum = att.reduce((s, x, a) => s + x * levels[a], 0);
+        if (sum >= fLevels[i] && !consumed[i]) { newConsumed[i] = true; ret += prefs[0][fTypes[i]] * fLevels[i] * att[0]; }
+      }
+      locs = newLocs; consumed = newConsumed;
+      frames.push(snap(ret, acts[0], acts[1]));
+      if (consumed.every(Boolean)) break;
+    }
+    return {
+      meta: { grid_size: N, n_fruits: nF, fruit_names: ALL.slice(0, T), action_names: ACTIONS },
+      episode: { seed, steps: frames.length - 1, max_reward: maxReward, likes: prefs, agent_types: types,
+        agent_levels: levels, roles: o.agentCfg.map((c) => c.role), blocks, fruit_locs: fLocs, fruit_types: fTypes, fruit_levels: fLevels, frames },
+    };
+  }
+
+  function readCfg() {
+    const num = (id, lo, hi) => {
+      const v = Number($(id).value);
+      if (!Number.isFinite(v) || !Number.isInteger(v) || v < lo || v > hi) {
+        const lab = document.querySelector('label[for="' + id + '"]');
+        throw new Error((lab ? lab.textContent.replace(/\s+\d+$/, "") : id) + " must be a whole number from " + lo + " to " + hi);
+      }
+      return v;
+    };
+    const N = num("grid", 3, 50), nA = num("agents", 2, MAXA), nF = num("fruits", 1, 100), T = num("types", 1, 5);
+    const nO = num("obst", 0, 300), steps = num("steps", 5, 300), seed = num("seed", 0, 1e9);
+    const nL = Math.min(num("learned", 1, MAXA), nA);
+    if (nF + nO + nA > N * N) throw new Error("too many fruits, blocks and agents for this grid");
+    const agentCfg = Array.from({ length: nA }, (_, a) => ({
+      index: a, role: a < nL ? "learned" : "scripted", level: agentsState[a].level,
+      prefs: agentsState[a].prefs.slice(0, T), random: agentsState[a].random,
+    }));
+    const training = {
+      algo: $("algo").value, total_timesteps: num("timesteps", 1000, 1e10),
+      seeds: Array.from({ length: num("nseeds", 1, 50) }, (_, i) => i),
+      eval_episodes: num("evaleps", 1, 100000), shared_policy: $("shared").checked,
+    };
+    const scripted = { kind: "heuristic", from_centre: $("fromc").checked, aware_of_level: $("awarel").checked, aware_of_prefs: $("awarep").checked };
+    return { N, nA, nF, T, nO, steps, seed, nL, agentCfg, training, scripted };
+  }
+
+  function configJson(c) {
+    return {
+      version: 1,
+      env: { name: "lbf", grid_size: c.N, n_players: c.nA, n_fruits: c.nF, n_fruit_types: c.T, n_blocks: c.nO, max_steps: c.steps },
+      agents: c.agentCfg.map((a) => ({ index: a.index, role: a.role, level: a.level, prefs: a.prefs, random_prefs: a.random })),
+      scripted_policy: c.scripted,
+      training: c.training,
+    };
+  }
+
+  function compat(c) {
+    const out = [];
+    if (c.nO > 0) out.push("Blocks: lbf.py has no obstacles. They exist only in the browser simulator.");
+    if (c.nL > 1) out.push("More than one learned agent: scripts/train.py trains a single learner (agent 0). Multi-learner training is not implemented.");
+    if (c.nA !== 2) out.push("Agent count " + c.nA + ": lbf.py assumes exactly 2 players in several places (max reward, goal bookkeeping, teammate info).");
+    if (c.agentCfg.some((a) => a.level !== 1)) out.push("Agent levels above 1: spawn_agents sets every level to 1 (the random-level line is commented out).");
+    if (c.agentCfg[0].random) out.push("Random prefs for agent 0: the learner's type is fixed by learner_agent_type.");
+    if (c.agentCfg.slice(1).some((a) => !a.random)) out.push("Explicit preferences for agents 1+: teammate types are sampled from npc_type_dist, not set per agent.");
+    if (c.T !== 3) out.push("Fruit types other than 3: the observation size in lbf.py is only correct for 3 types.");
+    if (c.training.total_timesteps > 0 && c.nL === 0) out.push("No learned agent.");
+    out.push("scripts/train.py has no --config option, so nothing reads this file yet.");
+    return out;
+  }
+
+  function updateOutput() {
+    try {
+      const c = readCfg(), cfg = configJson(c);
+      $("cfg").textContent = JSON.stringify(cfg, null, 2);
+      $("cmd").textContent = "python scripts/train.py --algo " + c.training.algo + " --env lbf --seed " + c.training.seeds[0] +
+        " --eval-eps " + c.training.eval_episodes + " --config setup.json     # --config is not implemented yet";
+      $("compat").innerHTML = "";
+      compat(c).forEach((t) => { const li = document.createElement("li"); li.textContent = t; $("compat").append(li); });
+    } catch (e) { $("cfg").textContent = ""; $("cmd").textContent = ""; $("compat").innerHTML = ""; }
+  }
+
+  function run() {
+    stop(); $("err").textContent = "";
+    try {
+      const c = readCfg();
+      const data = makeEpisode({
+        N: c.N, nA: c.nA, nF: c.nF, T: c.T, nO: c.nO, steps: c.steps, seed: c.seed, agentCfg: c.agentCfg,
+        fromCentre: c.scripted.from_centre, awareLevel: c.scripted.aware_of_level, awarePrefs: c.scripted.aware_of_prefs,
+      });
+      M = data.meta; ep = data.episode; f = 0;
+      G = Math.max(14, Math.min(100, Math.floor(800 / M.grid_size) - 1)); P = G + 1;
+      $("scrub").max = ep.steps;
+      ["play", "scrub"].forEach((id) => ($(id).disabled = false));
+      draw();
+    } catch (e) { $("err").textContent = e.message; }
+    updateOutput();
+  }
+  const changed = () => { save(); run(); };
+  const changedOut = () => { save(); updateOutput(); };
+
+  // ---------- wiring ----------
+  ["grid", "fruits", "obst", "agents", "learned"].forEach((id) => {
+    const show = () => ($(id + "-v").textContent = $(id).value);
+    $(id).addEventListener("input", () => {
+      if (id === "agents") {
+        $("learned").max = $("agents").value;
+        if (Number($("learned").value) > Number($("agents").value)) $("learned").value = $("agents").value;
+        $("learned-v").textContent = $("learned").value;
+      }
+      show();
+      if (id === "agents" || id === "learned") buildTable();
+      changed();
+    });
+  });
+  $("types").addEventListener("input", () => { buildTable(); changed(); });
+  document.querySelectorAll(".cfg-run").forEach((el) => el.addEventListener("input", changed));
+  document.querySelectorAll(".cfg-out").forEach((el) => el.addEventListener("input", changedOut));
+  $("blockc").addEventListener("input", () => { save(); draw(); });
+  $("run").addEventListener("click", run);
+  $("reseed").addEventListener("click", () => { $("seed").value = Math.floor(Math.random() * 1e6); changed(); });
+  $("play").addEventListener("click", play);
+  $("back").addEventListener("click", () => { stop(); go(f - 1); });
+  $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
+  $("first").addEventListener("click", () => { stop(); go(0); });
+  $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
+  $("copy").addEventListener("click", () => {
+    const t = $("cfg").textContent; if (!t) return;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
+      () => { $("copy").textContent = "Copied"; setTimeout(() => ($("copy").textContent = "Copy JSON"), 1200); },
+      () => { const r = document.createRange(); r.selectNodeContents($("cfg")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
+  });
+  $("download").addEventListener("click", () => {
+    const t = $("cfg").textContent; if (!t) return;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t + "\n"], { type: "application/json" })); a.download = "setup.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 500);
+  });
+
+  restore();
+  $("learned").max = $("agents").value;
+  if (Number($("learned").value) > Number($("agents").value)) $("learned").value = $("agents").value;
+  ["grid", "fruits", "obst", "agents", "learned"].forEach((id) => ($(id + "-v").textContent = $(id).value));
+  buildTable();
+  Promise.all(ALL.concat("agent").map((n) => new Promise((ok, bad) => {
+    const i = new Image(); i.onload = () => { icons[n] = i; ok(); }; i.onerror = () => bad(new Error(n)); i.src = "icons/" + n + ".png";
+  }))).then(run).catch((e) => ($("err").textContent = "Could not load icon " + e.message));
+})();
+</script>
+</body>
+</html>
