@@ -183,7 +183,8 @@
     if (!pool.length) throw new Error("no teammate type gives '" + overlap + "' overlap with these preferences");
     const mateType = pool[rint(r, pool.length)];
     const types = [learnerType, mateType], prefs = types.map((t) => prefsOf(t, T));
-    const levels = [1, 1];
+    const maxLvl = 4;   // or read from a new slider
+    const levels = [1 + rint(r, maxLvl), 1 + rint(r, maxLvl)];
 
     // blocks: random cells (they stop movement). Agents and fruit never start on one.
     const shuffled = Array.from({ length: N * N }, (_, i) => i);
@@ -195,7 +196,7 @@
 
     // fruits: types, levels in 1..sum(levels), spaced >= 3 apart (taxicab) while room remains
     const fTypes = Array.from({ length: nF }, () => rint(r, T));
-    const fLevels = Array.from({ length: nF }, () => 1 + rint(r, levels[0] + levels[1]));
+    const fLevels = Array.from({ length: nF }, () => 1 + rint(r, 2*maxLvl - 1));
     const fLocs = [];
     for (let i = 0; i < nF; i++) {
       let ok = [];
