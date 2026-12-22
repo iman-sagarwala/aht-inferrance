@@ -22,6 +22,7 @@
   button:disabled { opacity: .4; cursor: default; }
   .transport { display: flex; gap: 8px; margin: 12px 0 6px; flex-wrap: wrap; }
   input[type=range] { width: 100%; max-width: 640px; display: block; }
+  .row input[type=range] { width: 130px; display: inline-block; margin: 0; }
   dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 0.9rem; }
   dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
@@ -44,9 +45,8 @@
   <aside>
     <fieldset>
       <legend>Environment</legend>
-      <div class="row"><label for="grid">Grid size</label><input id="grid" type="range" min="3" max="50" value="8"></div>
-      <div class="row"><label for="fruits">Fruits</label><input id="fruits" type="number" min="1" max="250" value="5"></div>
-      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
+      <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
+      <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
       <div class="row"><label for="obst">Blocks</label><input id="obst" type="number" min="0" max="300" value="6"></div>
       <div class="row"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
       <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
@@ -318,6 +318,11 @@
   $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
   $("first").addEventListener("click", () => { stop(); go(0); });
   $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
+    ["grid", "fruits"].forEach((id) => {          // <-- your snippet goes here
+    const show = () => ($(id + "-v").textContent = $(id).value);
+    $(id).addEventListener("input", () => { show(); run(); });
+    show();
+  });
 
   buildLikes();
   Promise.all(ALL.concat("agent").map((n) => new Promise((ok, bad) => {
