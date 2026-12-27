@@ -677,7 +677,7 @@ class LBFEnv(Environment):
     def oracle_policy(
         self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
     ) -> chex.Array:
-        self_idx, npc_idx = agent_idx
+        self_idx = agent_idx
         own_fruit_vals = jnp.where(
             state.fruit_consumed, 0, state.fruit_levels
         )
