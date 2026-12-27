@@ -562,73 +562,87 @@ class LBFEnv(Environment):
     def centre_of_players(self, state: LBFEnvState) -> chex.Array:
         return jnp.round(state.agent_locs.mean(axis=0)).astype(int)
 
-        def _astar_to_fruit(self, start, fruit, state):
+    def _astar_to_fruit(self, start, fruit, state):
         """Return shortest walking distance and first action to a loading tile."""
-            n = self.grid_size
-            ids = jnp.arange(n * n, dtype=jnp.int32)
-            cells = jnp.stack((ids // n, ids % n), axis=1)
-            source = start[0] * n + start[1]
-            occupied = jnp.all(cells[:, None] == state.agent_locs, axis=-1).any(axis=1)
-            fruits = jnp.all(cells[:, None] == state.fruit_locs, axis=-1)
-            blocked = occupied | (fruits & ~state.fruit_consumed).any(axis=1)
-            # The goal is any free square one step from the fruit.
-            h = jnp.abs(cells - fruit).sum(axis=1) - 1
-            g = jnp.full(ids.shape, jnp.inf).at[source].set(0)
-            first = jnp.full(ids.shape, Action.NONE.value, dtype=jnp.int32)
-            first = first.at[source].set(Action.LOAD.value)
-            closed = blocked.at[source].set(False)
+        n = self.grid_size
+        ids = jnp.arange(n * n, dtype=jnp.int32)
+        cells = jnp.stack((ids // n, ids % n), axis=1)
+        source = start[0] * n + start[1]
+        occupied = jnp.all(cells[:, None] == state.agent_locs, axis=-1).any(axis=1)
+        fruits = jnp.all(cells[:, None] == state.fruit_locs, axis=-1)
+        blocked = occupied | (fruits & ~state.fruit_consumed).any(axis=1)
+        # The goal is any free square one step from the fruit.
+        h = jnp.abs(cells - fruit).sum(axis=1) - 1
+        g = jnp.full(ids.shape, jnp.inf).at[source].set(0)
+        first = jnp.full(ids.shape, Action.NONE.value, dtype=jnp.int32)
+        first = first.at[source].set(Action.LOAD.value)
+        closed = blocked.at[source].set(False)
 
-            def next_cell(g, closed):
-                return jnp.argmin(jnp.where(closed, jnp.inf, g + h))
+        def next_cell(g, closed):
+            return jnp.argmin(jnp.where(closed, jnp.inf, g + h))
 
-            def searching(carry):
-                g, closed, _ = carry
-                u = next_cell(g, closed)
-                return ~closed[u] & jnp.isfinite(g[u]) & (h[u] != 0)
-
-            def expand(carry):
-                g, closed, first = carry
-                u = next_cell(g, closed)
-                delta = cells - cells[u]
-                adjacent = jnp.abs(delta).sum(axis=1) == 1
-                improve = adjacent & ~closed & (g[u] + 1 < g)
-                # Action IDs 1..4 correspond to north, south, west, east.
-                direction = jnp.where(delta[:, 0] != 0,
-                                      jnp.where(delta[:, 0] < 0, 1, 2),
-                                      jnp.where(delta[:, 1] < 0, 3, 4))
-                step = jnp.where(u == source, direction, first[u])
-                return (jnp.where(improve, g[u] + 1, g),
-                        closed.at[u].set(True),
-                        jnp.where(improve, step, first).astype(jnp.int32))
-    
-            g, closed, first = jax.lax.while_loop(searching, expand, (g, closed, first))
+        def searching(carry):
+            g, closed, _ = carry
             u = next_cell(g, closed)
-            found = ~closed[u] & jnp.isfinite(g[u]) & (h[u] == 0)
-            return (jnp.where(found, g[u], jnp.inf),
-                    jnp.where(found, first[u], Action.NONE.value))
-    
-        def oracle_policy(
-            self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
-        ) -> chex.Array:
-            start = state.agent_locs[agent_idx]
-            distances, actions = jax.vmap(
-                lambda fruit: self._astar_to_fruit(start, fruit, state)
-            )(state.fruit_locs)
-            attainable = state.fruit_levels <= state.agent_levels.sum()
-            valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
-            values = jnp.where(valid, state.fruit_levels, 0)
-            best = jnp.argmin(jnp.where(valid & (values == values.max()), distances, jnp.inf))
-            return jnp.where(valid.any(), actions[best], Action.NONE.value)
+            return ~closed[u] & jnp.isfinite(g[u]) & (h[u] != 0)
 
+        def expand(carry):
+            g, closed, first = carry
+            u = next_cell(g, closed)
+            delta = cells - cells[u]
+            adjacent = jnp.abs(delta).sum(axis=1) == 1
+            improve = adjacent & ~closed & (g[u] + 1 < g)
+            # Action IDs 1..4 correspond to north, south, west, east.
+            direction = jnp.where(delta[:, 0] != 0,
+                                  jnp.where(delta[:, 0] < 0, 1, 2),
+                                  jnp.where(delta[:, 1] < 0, 3, 4))
+            step = jnp.where(u == source, direction, first[u])
+            return (jnp.where(improve, g[u] + 1, g),
+                    closed.at[u].set(True),
+                    jnp.where(improve, step, first).astype(jnp.int32))
 
+        g, closed, first = jax.lax.while_loop(searching, expand, (g, closed, first))
+        u = next_cell(g, closed)
+        found = ~closed[u] & jnp.isfinite(g[u]) & (h[u] == 0)
+        return (jnp.where(found, g[u], jnp.inf),
+                jnp.where(found, first[u], Action.NONE.value))
 
-def fruit_distances(self, state: LBFEnvState, pos: chex.Array):
+    def oracle_policy(
+        self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
+    ) -> chex.Array:
+        start = state.agent_locs[agent_idx]
+        distances, actions = jax.vmap(
+            lambda fruit: self._astar_to_fruit(start, fruit, state)
+        )(state.fruit_locs)
 
-    def distance_to_fruit(fruit):
-        distance, _ = self._astar_to_fruit(pos, fruit, state)
-        return distance
+        # Count self and orthogonal neighbours for valuation only.
+        agent_distances = jnp.abs(state.agent_locs - start).sum(axis=-1)
+        nearby = agent_distances <= 1
+        available_ability = jnp.sum(jnp.where(nearby, state.agent_levels, 0))
+        attainable = state.fruit_levels <= available_ability
+        valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
+        values = jnp.where(valid, state.fruit_levels, 0)
+        best = jnp.argmin(
+            jnp.where(valid & (values == values.max()), distances, jnp.inf)
+        )
+        has_target = valid.any()
+        action = jnp.where(has_target, actions[best], Action.NONE.value)
+        jax.debug.print(
+            "t={t} agent={i} nearby={nearby} ability={ability} "
+            "distances={distances} values={values} target={target} action={action}",
+            t=state.time, i=agent_idx, nearby=nearby, ability=available_ability,
+            distances=distances, values=values,
+            target=jnp.where(has_target, best, -1), action=action,
+        )
+        return action
 
-    return jax.vmap(distance_to_fruit)(state.fruit_locs)
+    def fruit_distances(self, state: LBFEnvState, pos: chex.Array):
+
+        def distance_to_fruit(fruit):
+            distance, _ = self._astar_to_fruit(pos, fruit, state)
+            return distance
+
+        return jax.vmap(distance_to_fruit)(state.fruit_locs)
 
     def fruit_values(
         self, state: LBFEnvState, agent_idx, include_consumed=False
@@ -738,29 +752,6 @@ def fruit_distances(self, state: LBFEnvState, pos: chex.Array):
         action = jnp.where(dists[best] == jnp.inf, Action.NONE.value, action)
         goal = jnp.where(dists[best] == jnp.inf, 5, best)
         return action, goal
-
-    def oracle_policy(
-        self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
-    ) -> chex.Array:
-        self_idx = agent_idx
-        own_fruit_vals = jnp.where(
-            state.fruit_consumed, 0, state.fruit_levels
-        )
-        
-        attainable = state.fruit_levels <= state.agent_levels.sum()
-        own_fruit_vals *= attainable.astype(int)    
-        centre = self.centre_of_players(state)
-        distances = self.fruit_distances(state, centre)
-        distances = jnp.where(
-            own_fruit_vals == own_fruit_vals.max(), distances, jnp.inf
-        )
-        best = jnp.argmin(distances)
-
-        action = self.load_or_move_towards(
-            key, state.agent_locs[self_idx], state.fruit_locs[best], state
-        )
-
-        return jnp.where(own_fruit_vals.max() == 0, Action.NONE.value, action)
 
 
 def make(
