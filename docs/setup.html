@@ -47,6 +47,9 @@
 <p><a href="index.html">Back to simulator</a> · Training settings affect the exported configuration only. The preview uses Oracle for every agent.</p>
 <div class="layout">
   <section>
+    <div id="watching" hidden style="margin-bottom:8px;overflow-wrap:anywhere">
+      <strong id="recording"></strong> <button id="resume">Back to current run</button>
+    </div>
     <canvas id="board"></canvas>
     <div class="transport">
       <button id="play" class="primary" disabled>Play</button>
@@ -55,6 +58,7 @@
       <button id="first" disabled>Restart</button>
     </div>
     <input id="scrub" type="range" min="0" max="0" value="0">
+    <div id="runs"></div>
     <details open><summary>Next Oracle decisions</summary>
       <pre id="decisions" style="white-space:pre-wrap;font-size:13px"></pre>
     </details>
@@ -131,6 +135,7 @@
     <ul id="compat"></ul>
   </fieldset>
 </div>
+<script src="runs.js"></script>
 <script src="oracle.js?v=baseline1"></script>
 <script>
 (function () {
@@ -216,7 +221,7 @@
     for (let r = 0; r <= N; r++) { ctx.moveTo(0, P * r); ctx.lineTo(P * N, P * r); }
     for (let k = 0; k <= N; k++) { ctx.moveTo(P * k + 1, 0); ctx.lineTo(P * k + 1, P * N); }
     ctx.stroke();
-    ctx.fillStyle = $("blockc").value; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 3;
+    ctx.fillStyle = replayColour || $("blockc").value; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 3;
     (ep.blocks || []).forEach((b) => { ctx.fillRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); ctx.strokeRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); });
     ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
     ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) ctx.drawImage(icons[M.fruit_names[ep.fruit_types[i]]], P * l[1], P * l[0] + 1, G, G); });
@@ -231,6 +236,7 @@
       "Agent " + a + " · " + M.action_names[d.action] + (d.target < 0 ? " · no attainable target" :
         " · fruit [" + ep.fruit_locs[d.target].join(", ") + "] · value " + d.value +
         " · ability " + d.ability + (ep.policy === "baseline" ? " · midpoint distance " : " · A* steps ") + d.distance)).join("\n") : "Episode complete";
+    if (!replayColour) liveFrame = f;
     $("scrub").value = f;
     $("r-step").textContent = f + " / " + ep.steps;
     $("r-ret").textContent = frame.ret.toFixed(2);
@@ -313,6 +319,24 @@
     } catch (e) { $("cfg").textContent = ""; $("cmd").textContent = ""; $("compat").innerHTML = ""; }
   }
 
+  let replayColour = null, liveFrame = 0;
+  function showEpisode(data, frame, replay, title) {
+      stop();
+      replayColour = replay ? data.colour : null;
+      $("watching").hidden = !replay;
+      $("recording").textContent = replay ? "Replay · " + title + " · " +
+        (data.episode.policy === "baseline" ? "Original Oracle" : "Oracle A*") +
+        " · seed " + data.episode.seed : "";
+      M = data.meta; ep = data.episode; f = frame;
+      G = Math.max(14, Math.min(100, Math.floor(800 / M.grid_size) - 1)); P = G + 1;
+      $("scrub").max = ep.steps;
+      ["play", "scrub"].forEach((id) => ($(id).disabled = false));
+      if (replay) play();
+      draw();
+  }
+  const library = createRunLibrary($("runs"), showEpisode);
+  $("resume").onclick = library.resume;
+
   function run() {
     stop(); $("err").textContent = "";
     try {
@@ -322,11 +346,8 @@
         ? "All agents count the whole team. Ties use Manhattan distance from the team midpoint. Movement is greedy."
         : "Each agent counts itself and teammates around the fruit, including diagonals. Ties use its shortest A* route.";
       const data = LBF.makeEpisode({ ...c, policy });
-      M = data.meta; ep = data.episode; f = 0;
-      G = Math.max(14, Math.min(100, Math.floor(800 / M.grid_size) - 1)); P = G + 1;
-      $("scrub").max = ep.steps;
-      ["play", "scrub"].forEach((id) => ($(id).disabled = false));
-      draw();
+      library.live(data, () => liveFrame);
+      showEpisode(data, 0, false);
     } catch (e) { $("err").textContent = e.message; }
     updateOutput();
   }

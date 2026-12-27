@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         try:
-            if url.path in ("/", "/index.html", "/setup.html", "/oracle.js"):
+            if url.path in ("/", "/index.html", "/setup.html", "/oracle.js", "/runs.js"):
                 name = url.path[1:] or "index.html"
                 mime = "text/javascript" if name.endswith(".js") else "text/html"
                 with open(os.path.join(DOCS, name), "rb") as f:
