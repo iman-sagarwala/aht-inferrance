@@ -56,15 +56,53 @@ const LBF = (() => {
     return best;
   }
 
-  function step(s) {
+  // Port of original_oracle_policy: team midpoint, team strength and greedy moves.
+  function baseline(s, blocked, random) {
+    const {N,locs,levels,fLocs,fLevels,consumed} = s;
+    const ability = levels.reduce((sum,x)=>sum+x,0);
+    const centre = [0,1].map(axis => {
+      const mean = locs.reduce((sum,p)=>sum+p[axis],0)/locs.length;
+      // jnp.round breaks exact ties toward the even integer.
+      return mean%1===0.5 ? 2*Math.round(mean/2) : Math.round(mean);
+    });
+    let target = -1, value = 0, distance = Infinity;
+    fLocs.forEach((fruit,i) => {
+      if (consumed[i] || fLevels[i]>ability) return;
+      const d = manhattan(centre,fruit);
+      if (fLevels[i]>value || (fLevels[i]===value && d<distance)) {
+        target=i; value=fLevels[i]; distance=d;
+      }
+    });
+    const choice = {target,value,distance,ability};
+    if (target<0) return locs.map(()=>({...choice,action:0}));
+    const fruit=fLocs[target];
+    // The original greedy helper excludes every fruit position, even after collection.
+    const taken = new Set(blocked);
+    fLocs.forEach(p=>taken.add(id(p,N)));
+    const sides = moves.slice(1,5).map(([dy,dx])=>[fruit[0]+dy,fruit[1]+dx]);
+    return locs.map(pos => {
+      if (manhattan(pos,fruit)===1) return {...choice,action:5};
+      let closest=sides[0], best=Infinity;
+      for (const p of sides) {
+        if (p.some(x=>x<0 || x>=N) || taken.has(id(p,N))) continue;
+        const d=manhattan(pos,p);
+        if (d<best) { closest=p; best=d; }
+      }
+      const v=closest[0]===pos[0] ? 0 : closest[0]<pos[0] ? 1 : 2;
+      const h=closest[1]===pos[1] ? 0 : closest[1]<pos[1] ? 3 : 4;
+      return {...choice,action:v && h ? (random(2) ? h : v) : v || h};
+    });
+  }
+
+  function step(s, random = () => 0) {
     const {N,locs,blocks,levels,fLocs,fLevels,consumed} = s;
     const blocked = new Set([...blocks,...locs].map(p => id(p,N)));
     fLocs.forEach((p,i) => { if (!consumed[i]) blocked.add(id(p,N)); });
     // All agents see the same pre-move state.
-    const decisions = locs.map((_,a) => decide(s,a,blocked));
+    const decisions = s.policy==="baseline" ? baseline(s,blocked,random) : locs.map((_,a) => decide(s,a,blocked));
     const next = locs.map((p,a) => {
       const d = moves[decisions[a].action], q = [p[0]+d[0],p[1]+d[1]];
-      if (blocked.has(id(q,N))) return p;
+      if (q.some(x=>x<0 || x>=N) || blocked.has(id(q,N))) return p;
       blocked.add(id(q,N));
       return q;
     });
@@ -80,7 +118,7 @@ const LBF = (() => {
     return {locs:next, consumed:collected, decisions, reward};
   }
 
-  function makeEpisode({N,nA,nF,nO,T,steps,seed,agentCfg}) {
+  function makeEpisode({N,nA,nF,nO,T,steps,seed,agentCfg,policy="oracle"}) {
     let state = seed >>> 0;
     function random(n) {
       state = (state+0x6D2B79F5) >>> 0;
@@ -104,10 +142,10 @@ const LBF = (() => {
       fLocs.push(cells.splice(Math.max(0,k),1)[0]);
     }
     const frames=[{locs,consumed:Array(nF).fill(false),ret:0}];
-    const board={N,levels,blocks,fLocs,fLevels};
+    const board={N,levels,blocks,fLocs,fLevels,policy};
     for (let t=0;t<steps;t++) {
       const prev=frames[t];
-      const result=step({...board,locs:prev.locs,consumed:prev.consumed});
+      const result=step({...board,locs:prev.locs,consumed:prev.consumed},random);
       prev.decisions=result.decisions;
       frames.push({locs:result.locs, consumed:result.consumed, ret:prev.ret+result.reward,
         action:result.decisions[0].action, mate_action:result.decisions[1].action});
@@ -115,7 +153,7 @@ const LBF = (() => {
     }
     return {
       meta:{grid_size:N,n_fruits:nF,fruit_names:["apple","orange","pear","mango","plum"].slice(0,T),action_names:actions},
-      episode:{seed,steps:frames.length-1,max_reward:fLevels.reduce((s,v)=>s+v,0),
+      episode:{seed,policy,steps:frames.length-1,max_reward:fLevels.reduce((s,v)=>s+v,0),
         agent_levels:levels,blocks,fruit_locs:fLocs,fruit_types:fTypes,fruit_levels:fLevels,frames}
     };
   }

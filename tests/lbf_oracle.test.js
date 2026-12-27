@@ -29,3 +29,24 @@ const ep = makeEpisode({...cfg,agentCfg:agents});
 assert.deepEqual(ep,makeEpisode({...cfg,agentCfg:agents.map(a=>({...a,prefs:[0,0,0],random:true}))}));
 assert.ok(ep.episode.frames[0].decisions.length===4);
 console.log("Browser Oracle checks passed");
+
+// Midpoint is [3,4], so both baseline agents target the eastern fruit.
+// The western agent using A* would load the fruit immediately to its west.
+const split = {...pair,locs:[[3,2],[3,6]], fLocs:[[3,1],[3,5]]};
+assert.deepEqual(step(split).decisions.map(d=>d.target),[0,1]);
+const original = step({...split,policy:"baseline"});
+assert.deepEqual(original.decisions.map(d=>d.target),[1,1]);
+assert.deepEqual(original.decisions.map(d=>d.action),[4,5]);
+assert.equal(original.reward,1);
+const distant = {...split, levels:[1,1], fLevels:[2,1]};
+assert.equal(step(distant).decisions[0].target,1);
+assert.equal(step({...distant,policy:"baseline"}).decisions[0].target,0);
+const comparison = {...cfg,agentCfg:agents,policy:"baseline"};
+const before = ep.episode, after = makeEpisode(comparison).episode;
+for (const prop of ["agent_levels","fruit_levels","fruit_types","fruit_locs","blocks"])
+  assert.deepEqual(before[prop],after[prop]);
+assert.deepEqual(before.frames[0].locs,after.frames[0].locs);
+assert.deepEqual(after,makeEpisode(comparison).episode);
+assert.ok(after.frames.slice(0,-1).every(frame =>
+  frame.decisions.length===4 && new Set(frame.decisions.map(d=>d.target)).size===1));
+console.log("Baseline, shared policy and identical board checks passed");

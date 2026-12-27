@@ -27,6 +27,13 @@ _envs = {}
 DOCS = os.path.join(ex.ROOT, "docs")
 
 
+class BaselineLBFEnv(LBFEnv):
+    """Both the recorder and step_env dispatch through this method."""
+
+    def oracle_policy(self, key, state, agent_idx):
+        return self.original_oracle_policy(key, state, agent_idx)
+
+
 def simulate(q):
     def num(name, lo, hi):
         v = int(q[name][0])
@@ -42,9 +49,13 @@ def simulate(q):
     players = int(q.get("agents", ["2"])[0])
     if not 2 <= players <= 25 or fruits + players > grid * grid:
         raise ValueError("need 2–25 players and room for all fruits")
-    key = (grid, fruits, types, players)
+    policy = q.get("policy", ["oracle"])[0]
+    if policy not in ("oracle", "baseline"):
+        raise ValueError("policy must be oracle or baseline")
+    env_class = BaselineLBFEnv if policy == "baseline" else LBFEnv
+    key = (grid, fruits, types, players, policy)
     if key not in _envs:
-        _envs[key] = LBFEnv(
+        _envs[key] = env_class(
             grid_size=grid, n_players=players, n_fruits=fruits,
             n_fruit_types=types, max_player_level=4, include_agent_features=False,
         )
@@ -55,8 +66,7 @@ def simulate(q):
         npc_type_dist=jnp.zeros(env.n_agent_types).at[0].set(1.0),
         npc_policy_params=NPCPolicyParams(), move_penalty=0.0, load_penalty=0.0,
     )
-    policy = "oracle"
-    ep = ex.record(env, LBFEnvParams(**params), policy, None, {}, seed)
+    ep = ex.record(env, LBFEnvParams(**params), "oracle", None, {}, seed)
     ep.pop("likes", None)
     ep.update(policy=policy, index=0)
     return {

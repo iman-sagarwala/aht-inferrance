@@ -42,8 +42,8 @@
 </head>
 <body>
 <h1>LBF setup</h1>
-<p><strong>All agents · Oracle A*</strong> &nbsp; Each agent picks the highest attainable fruit level, then the shortest route.
-<br>Diagonals count toward estimated ability. Only agents loading from a side collect fruit.</p>
+<p>Switch policies to replay the same board from step zero. Every agent uses the selected policy.
+<br>Both policies rank fruit by level and require side-adjacent loading.</p>
 <p><a href="index.html">Back to simulator</a> · Training settings affect the exported configuration only. The preview uses Oracle for every agent.</p>
 <div class="layout">
   <section>
@@ -62,6 +62,12 @@
   <aside>
     <fieldset>
       <legend>Environment</legend>
+      <label for="policy">Policy for all agents</label>
+      <select id="policy" style="width:100%;margin:5px 0">
+        <option value="oracle">Oracle A* · local ability</option>
+        <option value="baseline">Original Oracle · team ability</option>
+      </select>
+      <div id="policy-info" style="font-size:13px;color:#435460" aria-live="polite"></div>
       <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
       <div class="row"><label for="agents">Number of agents <b id="agents-v">2</b></label><input id="agents" type="range" min="2" max="25" value="2"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
@@ -125,7 +131,7 @@
     <ul id="compat"></ul>
   </fieldset>
 </div>
-<script src="oracle.js"></script>
+<script src="oracle.js?v=baseline1"></script>
 <script>
 (function () {
   "use strict";
@@ -224,7 +230,7 @@
     $("decisions").textContent = frame.decisions ? frame.decisions.map((d,a) =>
       "Agent " + a + " · " + M.action_names[d.action] + (d.target < 0 ? " · no attainable target" :
         " · fruit [" + ep.fruit_locs[d.target].join(", ") + "] · value " + d.value +
-        " · ability " + d.ability + " · A* steps " + d.distance)).join("\n") : "Episode complete";
+        " · ability " + d.ability + (ep.policy === "baseline" ? " · midpoint distance " : " · A* steps ") + d.distance)).join("\n") : "Episode complete";
     $("scrub").value = f;
     $("r-step").textContent = f + " / " + ep.steps;
     $("r-ret").textContent = frame.ret.toFixed(2);
@@ -311,7 +317,11 @@
     stop(); $("err").textContent = "";
     try {
       const c = readCfg();
-      const data = LBF.makeEpisode(c);
+      const policy = $("policy").value;
+      $("policy-info").textContent = policy === "baseline"
+        ? "All agents count the whole team. Ties use Manhattan distance from the team midpoint. Movement is greedy."
+        : "Each agent counts itself and teammates around the fruit, including diagonals. Ties use its shortest A* route.";
+      const data = LBF.makeEpisode({ ...c, policy });
       M = data.meta; ep = data.episode; f = 0;
       G = Math.max(14, Math.min(100, Math.floor(800 / M.grid_size) - 1)); P = G + 1;
       $("scrub").max = ep.steps;
@@ -341,6 +351,7 @@
   document.querySelectorAll(".cfg-run").forEach((el) => el.addEventListener("input", changed));
   document.querySelectorAll(".cfg-out").forEach((el) => el.addEventListener("input", changedOut));
   $("blockc").addEventListener("input", () => { save(); draw(); });
+  $("policy").addEventListener("change", run);
   $("run").addEventListener("click", run);
   $("reseed").addEventListener("click", () => { $("seed").value = Math.floor(Math.random() * 1e6); changed(); });
   $("play").addEventListener("click", play);
