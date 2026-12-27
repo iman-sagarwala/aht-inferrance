@@ -237,23 +237,12 @@ class LBFEnv(Environment):
     def compute_reward(
         self, agent_type: int, fruit_type: int, fruit_level: int
     ) -> chex.Array:
-        return self.prefs_support[agent_type][fruit_type] * fruit_level
-
+        return fruit_level
     def compute_max_available_reward(self, state: LBFEnvState) -> chex.Array:
         max_reward = 0.0
         for i in range(self.n_fruits):
-            u_self = self.compute_reward(
-                state.agent_types[0], state.fruit_types[i], state.fruit_levels[i]
-            )
-            u_npc = self.compute_reward(
-                state.agent_types[1], state.fruit_types[i], state.fruit_levels[i]
-            )
-            obtainable = (u_self > 0) & (
-                (state.fruit_levels[i] <= state.agent_levels[0]) | (u_npc > 0)
-            )
-            max_reward += jnp.where(obtainable, u_self, 0.0)
-        return max_reward
-
+            attainable = state.fruit_levels <= state.agent_levels.sum()
+            return jnp.sum(state.fruit_levels * attainable)
     def is_valid_action(
         self,
         action: chex.Array,
@@ -297,9 +286,9 @@ class LBFEnv(Environment):
 
         # sample levels
         levels = jnp.ones((self.n_players,), dtype=jnp.int32)
-        # levels = jax.random.randint(
-        #     key, (self.n_players,), 1, self.max_player_level + 1
-        # )
+        levels = jax.random.randint(
+             key, (self.n_players,), 1, self.max_player_level + 1
+         )
 
         # sample positions
         positions = jax.random.permutation(key, jnp.arange(self.grid_size**2))[
@@ -688,15 +677,13 @@ class LBFEnv(Environment):
     def oracle_policy(
         self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
     ) -> chex.Array:
-        self_idx, npc_idx = agent_idx, 1 - agent_idx
-        own_fruit_vals = self.fruit_values(state, self_idx)
-        teammate_fruit_vals = self.fruit_values(state, npc_idx)
-
-        attainable = jnp.logical_or(
-            state.fruit_levels <= state.agent_levels[self_idx], teammate_fruit_vals > 0
+        self_idx, npc_idx = agent_idx
+        own_fruit_vals = jnp.where(
+            state.fruit_consumed, 0, state.fruit_levels
         )
-        own_fruit_vals *= attainable.astype(int)
-
+        
+        attainable = state.fruit_levels <= state.agent_levels.sum()
+        own_fruit_vals *= attainable.astype(int)    
         centre = self.centre_of_players(state)
         distances = self.fruit_distances(state, centre)
         distances = jnp.where(
