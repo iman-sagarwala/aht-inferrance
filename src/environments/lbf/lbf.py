@@ -146,8 +146,11 @@ class LBFEnv(Environment):
         r = -penalty
 
         npc_actions, npc_goals = jax.vmap(
-            self.heuristic_policy,
-            in_axes=(0, None, 0, None),
+        lambda key, state, agent_idx, params: (
+            self.oracle_policy(key, state, agent_idx),
+            jnp.int32(5)
+        ),            
+        in_axes=(0, None, 0, None),
         )(
             jax.random.split(key, self.n_players - 1),
             state,
