@@ -616,9 +616,17 @@ class LBFEnv(Environment):
         )(state.fruit_locs)
 
         # Count self and orthogonal neighbours for valuation only.
-        agent_distances = jnp.abs(state.agent_locs - start).sum(axis=-1)
-        nearby = agent_distances <= 1
-        available_ability = jnp.sum(jnp.where(nearby, state.agent_levels, 0))
+        # Calculate available ability around each fruit.
+        distances_to_fruits = jnp.abs(
+            state.agent_locs[:, None, :] - state.fruit_locs[None, :, :]
+        ).sum(axis=-1)
+        
+        nearby = distances_to_fruits <= 1
+        nearby = nearby.at[agent_idx, :].set(True)
+        
+        available_ability = jnp.sum(
+            nearby * state.agent_levels[:, None], axis=0
+        )
         attainable = state.fruit_levels <= available_ability
         valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
         values = jnp.where(valid, state.fruit_levels, 0)
