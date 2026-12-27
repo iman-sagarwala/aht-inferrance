@@ -631,6 +631,33 @@ class LBFEnv(Environment):
         )
         return action
 
+    # Max Taylor-Davies, 11d3c12. Inline the original Manhattan distance
+    # because fruit_distances() now uses A*. This baseline assumes two agents.
+    def original_oracle_policy(
+        self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
+    ) -> chex.Array:
+        self_idx, npc_idx = agent_idx, 1 - agent_idx
+        own_fruit_vals = self.fruit_values(state, self_idx)
+        teammate_fruit_vals = self.fruit_values(state, npc_idx)
+
+        attainable = jnp.logical_or(
+            state.fruit_levels <= state.agent_levels[self_idx], teammate_fruit_vals > 0
+        )
+        own_fruit_vals *= attainable.astype(int)
+
+        centre = self.centre_of_players(state)
+        distances = jnp.abs(state.fruit_locs - centre).sum(axis=-1)
+        distances = jnp.where(
+            own_fruit_vals == own_fruit_vals.max(), distances, jnp.inf
+        )
+        best = jnp.argmin(distances)
+
+        action = self.load_or_move_towards(
+            key, state.agent_locs[self_idx], state.fruit_locs[best], state
+        )
+
+        return jnp.where(own_fruit_vals.max() == 0, Action.NONE.value, action)
+
     def fruit_distances(self, state: LBFEnvState, pos: chex.Array):
 
         def distance_to_fruit(fruit):
