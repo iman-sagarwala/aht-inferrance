@@ -145,19 +145,11 @@ class LBFEnv(Environment):
         penalty = jnp.where(action == Action.NONE.value, 0.0, penalty)
         r = -penalty
 
-        npc_actions, npc_goals = jax.vmap(
-        lambda key, state, agent_idx, params: (
-            self.oracle_policy(key, state, agent_idx),
-            jnp.int32(5)
-        ),            
-        in_axes=(0, None, 0, None),
-        )(
-            jax.random.split(key, self.n_players - 1),
-            state,
-            jnp.arange(1, self.n_players),
-            params.npc_policy_params,
-        )
-        # npc_actions = jnp.zeros_like(npc_actions).astype(jnp.int32)
+        npc_actions = jax.vmap(
+            lambda k, i: self.oracle_policy(k, state, i)
+        )(jax.random.split(key, self.n_players - 1), jnp.arange(1, self.n_players))
+        npc_goals = jnp.full_like(npc_actions, 5)
+
         actions = jnp.concatenate([jnp.array([action]), npc_actions], dtype=jnp.int32)
 
         # check valid actions
@@ -189,8 +181,7 @@ class LBFEnv(Environment):
         for i in range(self.n_fruits):
             # determine if fruit is successfully collected
             attempting = self.adjacent_agents(i, state) * trying_to_load
-            goals_attempted = goals_attempted.at[0, i].add(attempting[0])
-            goals_attempted = goals_attempted.at[1, i].add(attempting[1])
+            goals_attempted = goals_attempted.at[:, i].add(attempting)
             level_sum = (state.agent_levels * attempting).sum()
             success = ((level_sum >= state.fruit_levels[i]) & (~consumed[i])).astype(
                 int
@@ -618,18 +609,11 @@ class LBFEnv(Environment):
             lambda fruit: self._astar_to_fruit(start, fruit, state)
         )(state.fruit_locs)
 
-        # Count self and orthogonal neighbours for valuation only.
-        # Calculate available ability around each fruit.
-        distances_to_fruits = jnp.abs(
-            state.agent_locs[:, None, :] - state.fruit_locs[None, :, :]
-        ).sum(axis=-1)
-        
-        nearby = distances_to_fruits <= 1
+        # Chebyshev radius for estimates only. Loading still uses Manhattan distance.
+        offsets = state.agent_locs[:, None, :] - state.fruit_locs[None, :, :]
+        nearby = jnp.abs(offsets).max(axis=-1) <= 1
         nearby = nearby.at[agent_idx, :].set(True)
-        
-        available_ability = jnp.sum(
-            nearby * state.agent_levels[:, None], axis=0
-        )
+        available_ability = jnp.sum(nearby * state.agent_levels[:, None], axis=0)
         attainable = state.fruit_levels <= available_ability
         valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
         values = jnp.where(valid, state.fruit_levels, 0)
