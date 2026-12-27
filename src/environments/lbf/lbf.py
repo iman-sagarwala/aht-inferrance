@@ -636,13 +636,11 @@ class LBFEnv(Environment):
     def original_oracle_policy(
         self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
     ) -> chex.Array:
-        self_idx, npc_idx = agent_idx, 1 - agent_idx
+        self_idx = agent_idx
         own_fruit_vals = self.fruit_values(state, self_idx)
-        teammate_fruit_vals = self.fruit_values(state, npc_idx)
 
-        attainable = jnp.logical_or(
-            state.fruit_levels <= state.agent_levels[self_idx], teammate_fruit_vals > 0
-        )
+        attainable = state.fruit_levels <= state.agent_levels.sum()
+
         own_fruit_vals *= attainable.astype(int)
 
         centre = self.centre_of_players(state)
@@ -669,8 +667,7 @@ class LBFEnv(Environment):
     def fruit_values(
         self, state: LBFEnvState, agent_idx, include_consumed=False
     ) -> chex.Array:
-        prefs = self.prefs_support[state.agent_types[agent_idx]]
-        vals = state.fruit_levels * prefs[state.fruit_types]
+        vals = state.fruit_levels
         consumed_val = jnp.where(include_consumed, 1, 0)
         return vals * jnp.where(state.fruit_consumed, consumed_val, 1)
         # return jnp.where(state.fruit_consumed, 0, state.fruit_levels * vals)
