@@ -40,6 +40,7 @@ class LBFEnvState(EnvState):
     fruit_consumed: chex.Array
     goals_attempted: chex.Array
     max_available_reward: float
+    blocks: Optional[chex.Array] = None
     time: int
 
 
@@ -59,6 +60,7 @@ class LBFEnvParams(EnvParams):
     max_steps_in_episode: int = 30
     move_penalty: float = 0.03
     load_penalty: float = 0.5
+    team_reward: bool = False
 
 
 class LBFEnv(Environment):
@@ -139,18 +141,22 @@ class LBFEnv(Environment):
         params: LBFEnvParams,
     ) -> Tuple[chex.Array, LBFEnvState, chex.Array, chex.Array, Dict[Any, Any]]:
         """Perform single timestep state transition."""
-        penalty = jnp.where(
-            action == Action.LOAD.value, params.load_penalty, params.move_penalty
-        )
-        penalty = jnp.where(action == Action.NONE.value, 0.0, penalty)
-        r = -penalty
-
-        npc_actions = jax.vmap(
-            lambda k, i: self.oracle_policy(k, state, i)
-        )(jax.random.split(key, self.n_players - 1), jnp.arange(1, self.n_players))
+        # A joint action is supplied by the comparison runner. The scalar
+        # interface remains available for the original single-learner trainers.
+        action = jnp.asarray(action, dtype=jnp.int32)
+        if action.ndim:
+            if action.shape != (self.n_players,):
+                raise ValueError("Expected one action per player")
+            actions = action
+            npc_actions = actions[1:]
+        else:
+            npc_actions = jax.vmap(
+                lambda k, i: self.oracle_policy(k, state, i)
+            )(jax.random.split(key, self.n_players - 1), jnp.arange(1, self.n_players))
+            actions = jnp.concatenate([action[None], npc_actions], dtype=jnp.int32)
         npc_goals = jnp.full_like(npc_actions, 5)
-
-        actions = jnp.concatenate([jnp.array([action]), npc_actions], dtype=jnp.int32)
+        penalty = jnp.where(actions[0] == Action.LOAD.value, params.load_penalty, params.move_penalty)
+        r = -jnp.where(actions[0] == Action.NONE.value, 0.0, penalty)
 
         # check valid actions
         valid_actions = jax.vmap(
@@ -169,7 +175,11 @@ class LBFEnv(Environment):
                     jnp.logical_not(state.fruit_consumed),
                 )
             )
-            occupied = jnp.logical_or(occupied_by_agent, occupied_by_fruit)
+            occupied = occupied_by_agent | occupied_by_fruit
+            # All starting cells stay blocked through this simultaneous step.
+            occupied |= jnp.any(jnp.all(state.agent_locs == maybe_new_loc, axis=-1))
+            if state.blocks is not None:
+                occupied |= jnp.any(jnp.all(state.blocks == maybe_new_loc, axis=-1))
             new_locs = new_locs.at[i].set(
                 jnp.where(occupied, state.agent_locs[i], maybe_new_loc)
             )
@@ -194,13 +204,14 @@ class LBFEnv(Environment):
                 state.fruit_levels[i],
             )
             r_ += jnp.where(r_ > 0, params.load_penalty, 0.0)
-            r += r_ * success * attempting[0]
+            r += r_ * success * jnp.where(params.team_reward, 1, attempting[0])
             # remove fruit (mark as consumed)
-            consumed = consumed.at[i].set(consumed[i] | success)
+            consumed = consumed.at[i].set(consumed[i] | (success > 0))
 
         # Update state dict and evaluate termination conditions
         new_state = LBFEnvState(
             agent_locs=new_locs,
+            blocks=state.blocks,
             agent_levels=state.agent_levels,
             agent_types=state.agent_types,
             agent_features=state.agent_features,
@@ -232,11 +243,11 @@ class LBFEnv(Environment):
         self, agent_type: int, fruit_type: int, fruit_level: int
     ) -> chex.Array:
         return fruit_level
+
     def compute_max_available_reward(self, state: LBFEnvState) -> chex.Array:
-        max_reward = 0.0
-        for i in range(self.n_fruits):
-            attainable = state.fruit_levels <= state.agent_levels.sum()
-            return jnp.sum(state.fruit_levels * attainable)
+        attainable = state.fruit_levels <= state.agent_levels.sum()
+        return jnp.sum(state.fruit_levels * attainable)
+
     def is_valid_action(
         self,
         action: chex.Array,
@@ -565,6 +576,8 @@ class LBFEnv(Environment):
         occupied = jnp.all(cells[:, None] == state.agent_locs, axis=-1).any(axis=1)
         fruits = jnp.all(cells[:, None] == state.fruit_locs, axis=-1)
         blocked = occupied | (fruits & ~state.fruit_consumed).any(axis=1)
+        if state.blocks is not None:
+            blocked |= jnp.all(cells[:, None] == state.blocks, axis=-1).any(axis=1)
         # The goal is any free square one step from the fruit.
         h = jnp.abs(cells - fruit).sum(axis=1) - 1
         g = jnp.full(ids.shape, jnp.inf).at[source].set(0)
@@ -632,9 +645,9 @@ class LBFEnv(Environment):
         return action
 
     # Max Taylor-Davies, 11d3c12. Inline the original Manhattan distance
-    # because fruit_distances() now uses A*. This baseline assumes two agents.
+    # because fruit_distances() now uses A*. Every player contributes to the midpoint.
     def original_oracle_policy(
-        self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
+        self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int, axis_choice=None
     ) -> chex.Array:
         self_idx = agent_idx
         own_fruit_vals = self.fruit_values(state, self_idx)
@@ -651,7 +664,7 @@ class LBFEnv(Environment):
         best = jnp.argmin(distances)
 
         action = self.load_or_move_towards(
-            key, state.agent_locs[self_idx], state.fruit_locs[best], state
+            key, state.agent_locs[self_idx], state.fruit_locs[best], state, axis_choice
         )
 
         return jnp.where(own_fruit_vals.max() == 0, Action.NONE.value, action)
@@ -678,6 +691,7 @@ class LBFEnv(Environment):
         agent_pos: chex.Array,
         fruit_pos: chex.Array,
         state: LBFEnvState,
+        axis_choice=None,
     ) -> chex.Array:
         distance = jnp.abs(fruit_pos - agent_pos).sum()
 
@@ -705,6 +719,8 @@ class LBFEnv(Environment):
                 jnp.all(state.fruit_locs == adjacents[i], axis=-1)
             )
             occupied = jnp.logical_or(occupied_by_agent, occupied_by_fruit)
+            if state.blocks is not None:
+                occupied |= jnp.any(jnp.all(state.blocks == adjacents[i], axis=-1))
             valid = valid.at[i].set(
                 jnp.logical_not(jnp.logical_or(out_of_bounds, occupied))
             )
@@ -724,7 +740,7 @@ class LBFEnv(Environment):
         )
 
         # randomly choose between vertical and horizontal movement if both are valid
-        choice = jax.random.randint(key, (), 0, 2)
+        choice = jax.random.randint(key, (), 0, 2) if axis_choice is None else axis_choice
         move_action = jnp.where(choice == 0, vertical_action, horizontal_action)
 
         # if move action is 0, set move action to the maximum of the two

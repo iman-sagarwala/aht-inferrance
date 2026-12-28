@@ -1,0 +1,52 @@
+# Comparing LBF policies
+
+Open the simulator or setup page and use the first board selector to choose
+GRILL or Original Oracle. Boards two and three run GRILL-M and Oracle A*.
+Each board controls all its agents with one policy. Play, Step and the slider
+share a clock. A board that finishes early stays on its final frame.
+Save full run stores all three trajectories locally. Pre-comparison recordings
+still replay as a single board.
+
+## Python and browser parity
+
+Run `python scripts/lbf_sim.py` from the repository root. The local page and
+GitHub Pages run the browser engine. The local Python endpoint
+`/api/compare?grid=8&agents=2&fruits=5&types=3&obst=6&steps=30&seed=0&policy=grill`
+independently runs the comparison using JAX. Use `levels=2,1` for explicit
+setup levels. For one policy use `/api/episode` with grill, grillm, oracle or
+baseline. The first call for a shape can take time to compile.
+
+Both engines use Mulberry32 for board generation and sampled decisions.
+They block movement into occupied starting cells, obstacles and unconsumed
+fruits. Lowest agent index wins ties for an empty cell. Only orthogonal
+LOAD actions contribute to collection. Each collected level is credited once
+to the team. Diagonal support only affects the A* estimate. The original
+training interface retains scalar learner actions and individual rewards.
+Use the comparison runner for matched seeds, obstacles and team scoring.
+JAX and JS numerical precision differs, so draws near a probability boundary
+can occasionally diverge.
+
+## Experimental learned policies
+
+Run `python scripts/train_comparison.py` to regenerate docs/weights.js.
+The included weights are local trials, not published paper checkpoints.
+The repository NEW5 and NEW6 goal actors were trained for 64 iterations of
+16 environments x 64 steps (65,536 steps each, seed 42). NEW6 also learns
+a recurrent teammate-action representation. Both use a shared small
+goal-conditioned controller trained by imitation on synthetic relative offsets
+(seed 12, 500 updates). During training the partner pursues the closest fruit.
+Training used two agents, five fruit slots, three types, no preference features,
+and an obstacle-free 8x8 grid. The controller sees relative displacement,
+not walls. Evaluation uses the sampled goal with consumed and absent slots
+masked and the modal low-level action. Hidden state is separate per agent.
+For larger boards the learned policies use the nearest teammate and up to
+five nearest remaining fruits. Additional fruit types have zero type bits.
+These adaptations and unequal access to obstacle information matter for
+research comparisons. Do not interpret trial scores as a replication.
+
+## Checks
+
+Run `node tests/lbf_oracle.test.js` and `python tests/compare_simulators.py`.
+The latter requires Node and the repository Python dependencies. It compares
+all agents' actions, positions, fruit consumption and cumulative rewards
+at every timestep across three seeded boards and four policies.

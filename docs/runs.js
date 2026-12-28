@@ -26,7 +26,7 @@ function createRunLibrary(host, show) {
   const el = selector => host.querySelector(selector);
   const form = el("form"), name = el("input"), list = el(".library"), status = el("[role=status]");
   let current, currentFrame, active, busy = false, db;
-  const label = ep => ep.policy === "baseline" ? "Original Oracle" : "Oracle A*";
+  const label = ep => policyLabels[ep.policy];
   function controls() {
     for (const b of list.querySelectorAll(".watch")) b.disabled = !current;
     form.style.display = active ? "none" : "flex";
@@ -111,8 +111,8 @@ function createRunLibrary(host, show) {
       const data = {...current, colour:document.getElementById("blockc").value};
       const ep = data.episode;
       const title = name.value.trim() || label(ep) + " · " + new Date().toLocaleString();
-      const summary = [label(ep), "seed " + ep.seed, ep.agent_levels.length + " agents",
-        ep.steps + " steps", "reward " + ep.frames[ep.steps].ret].join(" · ");
+      const summary = [data.comparisons ? label(ep) + " / GRILL-M / A*" : label(ep), "seed " + ep.seed, ep.agent_levels.length + " agents",
+        "Rewards " + [ep,...(data.comparisons||[])].map(e=>e.frames[e.steps].ret).join(" / ")].join(" · ");
       await transaction("readwrite", (runs,frames) => {
         const req = runs.add({title,summary});
         req.onsuccess = () => frames.add(data, req.result);

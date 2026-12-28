@@ -2,7 +2,7 @@
 
     python scripts/lbf_sim.py          # then open http://localhost:8765
 
-The browser runs the shared Oracle simulator. /api/episode runs Python LBF.
+The browser runs the three-board comparison. /api/episode runs Python LBF.
 """
 
 import argparse
@@ -13,67 +13,38 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)  # reuse record() and the Python 3.11+ shim from the exporter
+sys.path.insert(0, HERE)  # reuse the Python 3.11+ shim from the exporter
 
 import export_lbf_episodes as ex  # noqa: E402  (must come first: installs the shim)
-import jax.numpy as jnp
-from src.environments.lbf.lbf import LBFEnv, LBFEnvParams, NPCPolicyParams  # noqa: E402
-
-ICONS = os.path.join(ex.ROOT, "src", "environments", "lbf", "icons")
-FRUITS = ["apple", "orange", "pear", "mango", "plum"]
-_envs = {}
-
+from lbf_comparison import episode
 
 DOCS = os.path.join(ex.ROOT, "docs")
+ICONS = os.path.join(DOCS, "icons")
 
 
-class BaselineLBFEnv(LBFEnv):
-    """Both the recorder and step_env dispatch through this method."""
-
-    def oracle_policy(self, key, state, agent_idx):
-        return self.original_oracle_policy(key, state, agent_idx)
-
-
-def simulate(q):
-    def num(name, lo, hi):
-        v = int(q[name][0])
+def simulate(q, compare=False):
+    def num(name, lo, hi, default):
+        v = int(q.get(name, [default])[0])
         if not lo <= v <= hi:
             raise ValueError(f"{name} must be between {lo} and {hi}")
         return v
 
-    grid = num("grid", 3, 15)
-    fruits = num("fruits", 1, 12)
-    types = num("types", 1, 5)
-    steps = num("steps", 5, 100)
-    seed = num("seed", 0, 10**9)
-    players = int(q.get("agents", ["2"])[0])
-    if not 2 <= players <= 25 or fruits + players > grid * grid:
-        raise ValueError("need 2–25 players and room for all fruits")
-    policy = q.get("policy", ["oracle"])[0]
-    if policy not in ("oracle", "baseline"):
-        raise ValueError("policy must be oracle or baseline")
-    env_class = BaselineLBFEnv if policy == "baseline" else LBFEnv
-    key = (grid, fruits, types, players, policy)
-    if key not in _envs:
-        _envs[key] = env_class(
-            grid_size=grid, n_players=players, n_fruits=fruits,
-            n_fruit_types=types, max_player_level=4, include_agent_features=False,
-        )
-    env = _envs[key]
-    # Neutral type IDs for the legacy observation schema. Oracle ignores them.
-    params = dict(
-        max_steps_in_episode=steps, learner_agent_type=0,
-        npc_type_dist=jnp.zeros(env.n_agent_types).at[0].set(1.0),
-        npc_policy_params=NPCPolicyParams(), move_penalty=0.0, load_penalty=0.0,
-    )
-    ep = ex.record(env, LBFEnvParams(**params), "oracle", None, {}, seed)
-    ep.pop("likes", None)
-    ep.update(policy=policy, index=0)
-    return {
-        "meta": {"grid_size": grid, "n_fruits": fruits, "fruit_names": FRUITS[:types],
-                 "action_names": [a.name.capitalize() for a in ex.Action]},
-        "episode": ep,
-    }
+    cfg = dict(N=num("grid",3,50,8), nA=num("agents",2,25,2),
+               nF=num("fruits",1,100,5), nO=num("obst",0,300,6),
+               T=num("types",1,5,3), steps=num("steps",5,300,30),
+               seed=num("seed",0,10**9,0))
+    if cfg["nA"] + cfg["nF"] + cfg["nO"] > cfg["N"]**2:
+        raise ValueError("Too many agents, blocks and fruits")
+    if "levels" in q:
+        levels = [int(x) for x in q["levels"][0].split(",")]
+        if len(levels)!=cfg["nA"] or any(x<1 or x>9 for x in levels):
+            raise ValueError("Supply one level (1–9) per agent")
+        cfg["agentCfg"] = [dict(level=x) for x in levels]
+    policy = q.get("policy", ["grill"])[0]
+    result = episode(**cfg, policy=policy)
+    if compare:
+        result["comparisons"] = [episode(**cfg,policy=p)["episode"] for p in ("grillm","oracle")]
+    return result
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -87,17 +58,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         try:
-            if url.path in ("/", "/index.html", "/setup.html", "/oracle.js", "/runs.js"):
+            if url.path in ("/", "/index.html", "/setup.html", "/oracle.js", "/runs.js",
+                            "/weights.js", "/trial.js", "/comparison.js", "/comparison.css"):
                 name = url.path[1:] or "index.html"
-                mime = "text/javascript" if name.endswith(".js") else "text/html"
+                mime = {".js":"text/javascript", ".css":"text/css"}.get(os.path.splitext(name)[1], "text/html")
                 with open(os.path.join(DOCS, name), "rb") as f:
                     return self._send(200, f.read(), mime + "; charset=utf-8")
             if url.path.startswith("/icons/") and url.path.endswith(".png"):
                 name = os.path.basename(url.path)
                 with open(os.path.join(ICONS, name), "rb") as f:
                     return self._send(200, f.read(), "image/png")
-            if url.path == "/api/episode":
-                out = simulate(parse_qs(url.query))
+            if url.path in ("/api/episode", "/api/compare"):
+                out = simulate(parse_qs(url.query), url.path == "/api/compare")
                 return self._send(200, json.dumps(out).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
         except (ValueError, KeyError) as e:

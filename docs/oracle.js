@@ -81,6 +81,7 @@ const LBF = (() => {
     fLocs.forEach(p=>taken.add(id(p,N)));
     const sides = moves.slice(1,5).map(([dy,dx])=>[fruit[0]+dy,fruit[1]+dx]);
     return locs.map(pos => {
+      const axis = random(2);
       if (manhattan(pos,fruit)===1) return {...choice,action:5};
       let closest=sides[0], best=Infinity;
       for (const p of sides) {
@@ -90,7 +91,7 @@ const LBF = (() => {
       }
       const v=closest[0]===pos[0] ? 0 : closest[0]<pos[0] ? 1 : 2;
       const h=closest[1]===pos[1] ? 0 : closest[1]<pos[1] ? 3 : 4;
-      return {...choice,action:v && h ? (random(2) ? h : v) : v || h};
+      return {...choice,action:v && h ? (axis ? h : v) : v || h};
     });
   }
 
@@ -99,7 +100,9 @@ const LBF = (() => {
     const blocked = new Set([...blocks,...locs].map(p => id(p,N)));
     fLocs.forEach((p,i) => { if (!consumed[i]) blocked.add(id(p,N)); });
     // All agents see the same pre-move state.
-    const decisions = s.policy==="baseline" ? baseline(s,blocked,random) : locs.map((_,a) => decide(s,a,blocked));
+    const decisions = s.policy==="baseline" ? baseline(s,blocked,random)
+      : locs.map((_,a) => s.policy==="grill" || s.policy==="grillm"
+        ? TrialPolicy.decide(s,a,random) : decide(s,a,blocked));
     const next = locs.map((p,a) => {
       const d = moves[decisions[a].action], q = [p[0]+d[0],p[1]+d[1]];
       if (q.some(x=>x<0 || x>=N) || blocked.has(id(q,N))) return p;
@@ -142,7 +145,7 @@ const LBF = (() => {
       fLocs.push(cells.splice(Math.max(0,k),1)[0]);
     }
     const frames=[{locs,consumed:Array(nF).fill(false),ret:0}];
-    const board={N,levels,blocks,fLocs,fLevels,policy};
+    const board={N,levels,blocks,fLocs,fLevels,fTypes,policy,memory:[]};
     for (let t=0;t<steps;t++) {
       const prev=frames[t];
       const result=step({...board,locs:prev.locs,consumed:prev.consumed},random);

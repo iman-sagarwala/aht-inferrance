@@ -26,39 +26,40 @@
   dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
 </style>
+<link rel="stylesheet" href="comparison.css">
 </head>
 <body>
 <h1>LBF simulator</h1>
-<p>Switch policies to replay the same board from step zero. Every agent uses the selected policy.
-<br>Both policies rank fruit by level and require side-adjacent loading.</p>
-<p><a href="setup.html">Set individual ability levels</a></p>
+<p class="intro">One starting board, three independent episodes. Play or step through all three together.
+ <a href="setup.html">Set agent levels</a></p>
 <div class="layout">
   <section>
     <div id="watching" hidden style="margin-bottom:8px;overflow-wrap:anywhere">
       <strong id="recording"></strong> <button id="resume">Back to current run</button>
     </div>
-    <canvas id="board"></canvas>
+    <div id="boards"></div>
     <div class="transport">
       <button id="play" class="primary" disabled>Play</button>
       <button id="back" disabled>&#9664; Back</button>
       <button id="fwd" disabled>Step &#9654;</button>
-      <button id="first" disabled>Restart</button>
+      <button id="first" disabled>Restart</button><span id="r-step"></span>
     </div>
     <input id="scrub" type="range" min="0" max="0" value="0">
     <div id="runs"></div>
-    <details open><summary>Next Oracle decisions</summary>
-      <pre id="decisions" style="white-space:pre-wrap;font-size:13px"></pre>
+    <details><summary>About the trial models</summary>
+      <p>GRILL and GRILL-M use locally trained NEW5 and NEW6 goal networks, each trained for 65,536 steps with a shared imitation controller. These are experimental weights, not the paper’s checkpoints.</p>
+      <p>Training used two agents and five fruits on an empty 8×8 grid. On larger tasks each agent sees the nearest teammate and up to five fruit slots. The learned models cannot see blocks directly. Oracle A* can plan around them. The first three fruit types have distinct input codes.</p>
     </details>
   </section>
   <aside>
     <fieldset>
       <legend>Environment</legend>
-      <label for="policy">Policy for all agents</label>
+      <label for="policy">First board policy</label>
       <select id="policy" style="width:100%;margin:5px 0">
-        <option value="oracle">Oracle A* · local ability</option>
-        <option value="baseline">Original Oracle · team ability</option>
+        <option value="grill">GRILL · trial</option>
+        <option value="baseline">Original Oracle</option>
       </select>
-      <div id="policy-info" style="font-size:13px;color:#435460" aria-live="polite"></div>
+      <div style="font-size:13px;color:#435460">GRILL-M and your A* Oracle stay on boards 2 and 3. All agents on each board use its policy.</div>
       <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
       <div class="row"><label for="agents">Number of agents <b id="agents-v">2</b></label><input id="agents" type="range" min="2" max="25" value="2"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
@@ -73,106 +74,21 @@
       <button id="reseed">New seed</button>
     </div>
     <div id="err" role="alert"></div>
-    <fieldset>
-      <legend>State</legend>
-      <dl>
-        <dt>Step</dt><dd id="r-step">-</dd>
-        <dt>Team return</dt><dd id="r-ret">-</dd>
-        <dt>Total fruit value</dt><dd id="r-max">-</dd>
-        <dt>Agent 0 action</dt><dd id="r-act">-</dd>
-        <dt>Agent 1 action</dt><dd id="r-mact">-</dd>
-        <dt>Fruit left</dt><dd id="r-left">-</dd>
-      </dl>
-    </fieldset>
   </aside>
 </div>
-<script src="runs.js"></script>
-<script src="oracle.js?v=baseline1"></script>
+<script src="weights.js"></script>
+<script src="trial.js"></script>
+<script src="oracle.js?v=compare1"></script>
+<script src="runs.js?v=compare1"></script>
+<script src="comparison.js"></script>
 <script>
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const ALL = ["apple", "orange", "pear", "mango", "plum"];
-  let G = 100, P = G + 1;   // cell size and pitch in px; shrunk for big grids in run()
-  const ICON = 40, BAR = ["#ff0000", "#00ff00", "#0000ff"];
-  const canvas = $("board"), ctx = canvas.getContext("2d");
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const icons = {};
-  let M = null, ep = null, f = 0, timer = null;
-
-  function badge(c, row, col, level) {
-    const cx = col * P + 0.75 * P, cy = P * row + 0.75 * P, r = G / 5;
-    c.fillStyle = "#fff"; c.beginPath();
-    for (let i = 0; i < 6; i++) { const a = Math.PI * 2 * i / 6; const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a); i ? c.lineTo(x, y) : c.moveTo(x, y); }
-    c.closePath(); c.fill();
-    c.fillStyle = "#000"; c.font = "bold " + (ICON / 2) * (96 / 72) * (G / 100) + 'px "Times New Roman", serif';
-    c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(level), cx, cy - 2);
-  }
-  function draw() {
-    if (!ep) return;
-    const N = M.grid_size, SIZE = 1 + N * P, frame = ep.frames[f];
-    if (canvas.width !== SIZE * dpr) { canvas.width = SIZE * dpr; canvas.height = SIZE * dpr; }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, SIZE, SIZE);
-    ctx.strokeStyle = "#000"; ctx.lineWidth = 4; ctx.beginPath();
-    for (let r = 0; r <= N; r++) { ctx.moveTo(0, P * r); ctx.lineTo(P * N, P * r); }
-    for (let k = 0; k <= N; k++) { ctx.moveTo(P * k + 1, 0); ctx.lineTo(P * k + 1, P * N); }
-    ctx.stroke();
-    ctx.fillStyle = replayColour || $("blockc").value; ctx.strokeStyle = "rgba(0,0,0,.45)"; ctx.lineWidth = 3;
-    (ep.blocks || []).forEach((b) => { ctx.fillRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); ctx.strokeRect(b[1] * P + 4, b[0] * P + 5, G - 6, G - 6); });
-    ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
-    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) ctx.drawImage(icons[M.fruit_names[ep.fruit_types[i]]], P * l[1], P * l[0] + 1, G, G); });
-    ep.fruit_locs.forEach((l, i) => { if (!frame.consumed[i]) badge(ctx, l[0], l[1], ep.fruit_levels[i]); });
-    frame.locs.forEach((l) => ctx.drawImage(icons.agent, P * l[1], P * l[0] + 1, G, G));
-    frame.locs.forEach((l, a) => {
-      ctx.fillStyle = "#153345";
-      ctx.font = "bold 20px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
-      ctx.fillText(String(a), l[1]*P+4, l[0]*P+4);
-      badge(ctx, l[0], l[1], ep.agent_levels[a]);
-      ctx.fillStyle = BAR[a % 3]; ctx.fillRect(l[1] * P + 1, P * (l[0] + 1) - G / 8, G, G / 8);
-    });
-    $("decisions").textContent = frame.decisions ? frame.decisions.map((d,a) =>
-      "Agent " + a + " · " + M.action_names[d.action] + (d.target < 0 ? " · no attainable target" :
-        " · fruit [" + ep.fruit_locs[d.target].join(", ") + "] · value " + d.value +
-        " · ability " + d.ability + (ep.policy === "baseline" ? " · midpoint distance " : " · A* steps ") + d.distance)).join("\n") : "Episode complete";
-    if (!replayColour) liveFrame = f;
-    $("scrub").value = f;
-    $("r-step").textContent = f + " / " + ep.steps;
-    $("r-ret").textContent = frame.ret.toFixed(2);
-    $("r-max").textContent = ep.max_reward.toFixed(1);
-    $("r-act").textContent = frame.action == null ? "-" : M.action_names[frame.action];
-    $("r-mact").textContent = frame.mate_action == null ? "-" : M.action_names[frame.mate_action];
-    $("r-left").textContent = frame.consumed.filter((v) => !v).length + " of " + M.n_fruits;
-    $("back").disabled = $("first").disabled = f === 0;
-    $("fwd").disabled = f === ep.steps;
-    $("play").textContent = timer ? "Pause" : (f === ep.steps ? "Replay" : "Play");
-  }
-  const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-  const go = (n) => { f = Math.max(0, Math.min(ep.steps, n)); draw(); };
-  function play() {
-    if (timer) { stop(); draw(); return; }
-    if (f >= ep.steps) f = 0;
-    timer = setInterval(() => { if (f >= ep.steps) { stop(); draw(); } else { go(f + 1); if (f >= ep.steps) { stop(); draw(); } } }, 350);
-  }
-
-
-  let replayColour = null, liveFrame = 0;
-  function showEpisode(data, frame, replay, title) {
-      stop();
-      replayColour = replay ? data.colour : null;
-      $("watching").hidden = !replay;
-      $("recording").textContent = replay ? "Replay · " + title + " · " +
-        (data.episode.policy === "baseline" ? "Original Oracle" : "Oracle A*") +
-        " · seed " + data.episode.seed : "";
-      M = data.meta; ep = data.episode; f = frame;
-      G = Math.max(14, Math.min(100, Math.floor(800 / M.grid_size) - 1)); P = G + 1;
-      $("scrub").max = ep.steps;
-      ["play", "scrub"].forEach((id) => ($(id).disabled = false));
-      if (replay) play();
-      draw();
-  }
-  const library = createRunLibrary($("runs"), showEpisode);
-  $("resume").onclick = library.resume;
+  const player = comparisonPlayer(icons);
+  const {draw, stop, go, play} = player;
 
   function run() {
     stop(); $("err").textContent = "";
@@ -181,12 +97,7 @@
       const o = { N: num("grid", 3, 50), nA: num("agents", 2, 25), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: num("obst", 0, 300), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9) };
       if (o.nF + o.nO + o.nA > o.N * o.N) throw new Error("too many fruits and blocks for this grid");
       const policy = $("policy").value;
-      $("policy-info").textContent = policy === "baseline"
-        ? "All agents count the whole team. Ties use Manhattan distance from the team midpoint. Movement is greedy."
-        : "Each agent counts itself and teammates around the fruit, including diagonals. Ties use its shortest A* route.";
-      const data = LBF.makeEpisode({ ...o, policy });
-      library.live(data, () => liveFrame);
-      showEpisode(data, 0, false);
+      player.load({ ...o, policy });
     } catch (e) { $("err").textContent = e.message; }
   }
 
@@ -195,8 +106,8 @@
   $("blockc").addEventListener("input", draw);
   $("reseed").addEventListener("click", () => { $("seed").value = Math.floor(Math.random() * 1e6); run(); });
   $("play").addEventListener("click", play);
-  $("back").addEventListener("click", () => { stop(); go(f - 1); });
-  $("fwd").addEventListener("click", () => { stop(); go(f + 1); });
+  $("back").addEventListener("click", () => { stop(); go(player.frame - 1); });
+  $("fwd").addEventListener("click", () => { stop(); go(player.frame + 1); });
   $("first").addEventListener("click", () => { stop(); go(0); });
   $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
   ["grid", "fruits", "obst", "agents"].forEach((id) => {
