@@ -25,6 +25,27 @@ function comparisonPlayer(icons) {
     if(canvas.width!==side || canvas.height!==side) canvas.width=canvas.height=side;
     c.setTransform(size/100,0,0,size/100,0,0);
     c.fillStyle="#fff"; c.fillRect(0,0,n*100,n*100);
+    // Older recordings used global vision and have no per-agent visibility mask.
+    const localVision = ep.policy==="oracle" && ep.frames[0].decisions?.[0]?.visible;
+    const tint = i => `hsl(${(204+i*137.5)%360},78%,41%)`;
+    if (localVision) {
+      const r = (ep.radius ?? 5)*100;
+      c.save();
+      frame.locs.forEach(([y,x],i)=>{
+        const cx=x*100+50, cy=y*100+50;
+        c.fillStyle=c.strokeStyle=tint(i);
+        // Include the diagonal corners covered by the policy's Chebyshev test.
+        c.globalAlpha=Math.min(.09, .5/frame.locs.length);
+        c.fillRect(cx-r-50,cy-r-50,2*r+100,2*r+100);
+        c.beginPath();
+        c.arc(cx,cy,r,0,2*Math.PI);
+        c.fill();
+        c.globalAlpha=.85;
+        c.lineWidth=4;
+        c.stroke();
+      });
+      c.restore();
+    }
     c.strokeStyle="#ced7dc"; c.lineWidth=2;
     c.beginPath();
     for(let i=0;i<=n;i++){
@@ -45,7 +66,7 @@ function comparisonPlayer(icons) {
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText("+"+points,l+25,t+16);
       }
       if(agent!==undefined){
-        c.fillStyle="#075e60"; c.fillRect(l+1,t+1,36,28);
+        c.fillStyle=localVision?tint(agent):"#075e60"; c.fillRect(l+1,t+1,36,28);
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText(agent,l+19,t+16);
       }
     }
