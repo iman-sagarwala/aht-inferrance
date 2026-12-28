@@ -625,39 +625,122 @@ class LBFEnv(Environment):
         return (jnp.where(found, g[u], jnp.inf),
                 jnp.where(found, first[u], Action.NONE.value))
 
+    # Archived five-cell visibility and random exploration experiment.
+    # The local midpoint snippet below belongs inside oracle_policy,
+    # replacing centre_of_players, not inside original_oracle_policy.
+    # def oracle_policy(
+    # self, key: chex.PRNGKey, state: LBFEnvState,
+    # agent_idx: int, visibility_radius: int = 5
+    # ) -> chex.Array:
+    #     start = state.agent_locs[agent_idx]
+    #         # Identify agents within visibility radius
+    #     visible = jnp.max(
+    #         jnp.abs(state.agent_locs - start),
+    #         axis=-1
+    #     ) <= visibility_radius
+    #         # Identify fruits within visibility radius
+    #     visible_fruits = jnp.max(
+    #         jnp.abs(state.fruit_locs - start),
+    #         axis=-1
+    #     ) <= visibility_radius
+    #     distances, actions = jax.vmap(
+    #         lambda fruit: self._astar_to_fruit(start, fruit, state)
+    #     )(state.fruit_locs)
+    #
+    #
+    #     # Assume full team support for valuation. Only adjacent loaders contribute in step_env.
+    #     # Assume cooperation with visible teammates
+    #     available_ability = jnp.sum(
+    #         jnp.where(visible, state.agent_levels, 0)
+    #     )
+    #     attainable = state.fruit_levels <= available_ability
+    #    #restrict available fruits to what is within the radius and visible and nonconsumed
+    #     valid = (
+    #         ~state.fruit_consumed
+    #         & visible_fruits
+    #         & attainable
+    #         & jnp.isfinite(distances)
+    #     )
+    #     values = jnp.where(valid, fruit_rewards(state.fruit_types), 0)
+    #     # Shared ranking ignores temporary player occupancy, unlike real movement.
+    #     centre = self.centre_of_players(state)
+    #     terrain = state.replace(agent_locs=state.agent_locs[:0])
+    #     mid_dist = self.fruit_distances(terrain, centre) + 1
+    #     mid_dist = jnp.where(jnp.all(state.fruit_locs == centre, axis=1), 0, mid_dist)
+    #     # If the virtual centre is isolated, retain reachable candidates in index order.
+    #     mid_dist = jnp.minimum(mid_dist, self.grid_size ** 2 + 1)
+    #     best = jnp.argmin(
+    #         jnp.where(valid & (values == values.max()), mid_dist, jnp.inf)
+    #     )
+    #     has_target = valid.any()
+    #     # Explore when no attainable target is visible
+    #     move_actions = jnp.array([
+    #         Action.NORTH.value,
+    #         Action.SOUTH.value,
+    #         Action.WEST.value,
+    #         Action.EAST.value,
+    #     ])
+    #
+    #     legal = jax.vmap(
+    #         lambda a: self.is_valid_action(a, agent_idx, state)
+    #     )(move_actions)
+    #
+    #     explore_key = jax.random.fold_in(key, state.time)
+    #     explore_key = jax.random.fold_in(explore_key, agent_idx)
+    #
+    #     scores = jax.random.uniform(explore_key, (4,))
+    #
+    #     explore_action = jnp.where(
+    #         legal.any(),
+    #         move_actions[jnp.argmax(jnp.where(legal, scores, -1.0))],
+    #         Action.NONE.value
+    #     )
+    #
+    #     action = jnp.where(
+    #         has_target,
+    #         actions[best],
+    #         explore_action
+    #     )
+    #     jax.debug.print(
+    #         "t={t} agent={i} "
+    #         "visible={visible} ability={ability} "
+    #         "midpoint={centre} "
+    #         "visible_fruits={fruits} "
+    #         "distances={distances} values={values} "
+    #         "target={target} action={action}",
+    #
+    #         t=state.time,
+    #         i=agent_idx,
+    #         visible=visible,
+    #         ability=available_ability,
+    #         centre=centre,
+    #         fruits=visible_fruits,
+    #         distances=distances,
+    #         values=values,
+    #         target=jnp.where(has_target, best, -1),
+    #         action=action,
+    #     )
+    #     return action
+    #     # Calculate midpoint using visible agents only
+    #     centre = jnp.round(
+    #         jnp.sum(
+    #             state.agent_locs * visible[:, None],
+    #             axis=0
+    #         ) / jnp.sum(visible)
+    #     ).astype(jnp.int32)
+
     def oracle_policy(
-    self, key: chex.PRNGKey, state: LBFEnvState,
-    agent_idx: int, visibility_radius: int = 5
-) -> chex.Array:
+        self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
+    ) -> chex.Array:
         start = state.agent_locs[agent_idx]
-            # Identify agents within visibility radius
-        visible = jnp.max(
-            jnp.abs(state.agent_locs - start),
-            axis=-1
-        ) <= visibility_radius
-            # Identify fruits within visibility radius
-        visible_fruits = jnp.max(
-            jnp.abs(state.fruit_locs - start),
-            axis=-1
-        ) <= visibility_radius
         distances, actions = jax.vmap(
             lambda fruit: self._astar_to_fruit(start, fruit, state)
         )(state.fruit_locs)
-        
 
         # Assume full team support for valuation. Only adjacent loaders contribute in step_env.
-        # Assume cooperation with visible teammates
-        available_ability = jnp.sum(
-            jnp.where(visible, state.agent_levels, 0)
-        )
+        available_ability = state.agent_levels.sum()
         attainable = state.fruit_levels <= available_ability
-       #restrict available fruits to what is within the radius and visible and nonconsumed
-        valid = (
-            ~state.fruit_consumed
-            & visible_fruits
-            & attainable
-            & jnp.isfinite(distances)
-        )
+        valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
         values = jnp.where(valid, fruit_rewards(state.fruit_types), 0)
         # Shared ranking ignores temporary player occupancy, unlike real movement.
         centre = self.centre_of_players(state)
@@ -670,53 +753,14 @@ class LBFEnv(Environment):
             jnp.where(valid & (values == values.max()), mid_dist, jnp.inf)
         )
         has_target = valid.any()
-        # Explore when no attainable target is visible
-        move_actions = jnp.array([
-            Action.NORTH.value,
-            Action.SOUTH.value,
-            Action.WEST.value,
-            Action.EAST.value,
-        ])
-        
-        legal = jax.vmap(
-            lambda a: self.is_valid_action(a, agent_idx, state)
-        )(move_actions)
-        
-        explore_key = jax.random.fold_in(key, state.time)
-        explore_key = jax.random.fold_in(explore_key, agent_idx)
-        
-        scores = jax.random.uniform(explore_key, (4,))
-        
-        explore_action = jnp.where(
-            legal.any(),
-            move_actions[jnp.argmax(jnp.where(legal, scores, -1.0))],
-            Action.NONE.value
-        )
-        
-        action = jnp.where(
-            has_target,
-            actions[best],
-            explore_action
-        )
+        action = jnp.where(has_target, actions[best], Action.NONE.value)
         jax.debug.print(
-            "t={t} agent={i} "
-            "visible={visible} ability={ability} "
-            "midpoint={centre} "
-            "visible_fruits={fruits} "
-            "distances={distances} values={values} "
-            "target={target} action={action}",
-        
-            t=state.time,
-            i=agent_idx,
-            visible=visible,
-            ability=available_ability,
-            centre=centre,
-            fruits=visible_fruits,
-            distances=distances,
-            values=values,
-            target=jnp.where(has_target, best, -1),
-            action=action,
-        )        
+            "t={t} agent={i} team_ability={ability} "
+            "midpoint_cost={mid} distances={distances} values={values} target={target} action={action}",
+            t=state.time, i=agent_idx, ability=available_ability,
+            mid=mid_dist, distances=distances, values=values,
+            target=jnp.where(has_target, best, -1), action=action,
+        )
         return action
 
     # Max Taylor-Davies, 11d3c12. Inline the original Manhattan distance
@@ -731,13 +775,7 @@ class LBFEnv(Environment):
 
         own_fruit_vals *= attainable.astype(int)
 
-        # Calculate midpoint using visible agents only
-        centre = jnp.round(
-            jnp.sum(
-                state.agent_locs * visible[:, None],
-                axis=0
-            ) / jnp.sum(visible)
-        ).astype(jnp.int32)
+        centre = self.centre_of_players(state)
         distances = jnp.abs(state.fruit_locs - centre).sum(axis=-1)
         distances = jnp.where(
             own_fruit_vals == own_fruit_vals.max(), distances, jnp.inf

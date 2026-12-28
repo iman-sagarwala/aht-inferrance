@@ -45,59 +45,60 @@ const LBF = (() => {
     });
   }
 
+  /* Archived five-cell visibility and random exploration experiment.
   function teamOracle(s, blocked, random) {
     const {
       N, locs, levels, blocks,
       fLocs, fLevels, consumed,
       radius = 5
     } = s;
-  
+
     const terrain = new Set(
       blocks.map(p => id(p, N))
     );
-  
+
     fLocs.forEach((p, i) => {
       if (!consumed[i]) terrain.add(id(p, N));
     });
-  
+
     return locs.map((pos, agentIdx) => {
-  
+
       // Visibility including diagonals
       const canSee = p =>
         Math.max(
           Math.abs(p[0] - pos[0]),
           Math.abs(p[1] - pos[1])
         ) <= radius;
-  
+
       // Visible teammates, including self
       const visible = locs.map(canSee);
-  
+
       // Local combined ability
       const ability = levels.reduce(
         (sum, level, i) =>
           sum + (visible[i] ? level : 0),
         0
       );
-  
+
       // Local midpoint
       const nearby = locs.filter(
         (_, i) => visible[i]
       );
-  
+
       const centre = midpoint(nearby);
-  
+
       const candidates = [];
-  
+
       fLocs.forEach((fruit, i) => {
-  
+
         if (consumed[i]) return;
         if (!canSee(fruit)) return;
         if (fLevels[i] > ability) return;
-  
+
         const d = manhattan(centre, fruit) === 0
           ? 0
           : route(N, centre, fruit, terrain).distance + 1;
-  
+
         candidates.push({
           target: i,
           value: rewards[s.fTypes[i]],
@@ -105,20 +106,20 @@ const LBF = (() => {
           midpointDistance: d
         });
       });
-  
+
       // Reward first, midpoint distance second
       candidates.sort((a, b) =>
         b.value - a.value ||
         a.midpointDistance - b.midpointDistance ||
         a.target - b.target
       );
-  
+
       for (const candidate of candidates) {
-  
+
         const path = route(
           N, pos, fLocs[candidate.target], blocked
         );
-  
+
         if (Number.isFinite(path.distance)) {
           return {
             ...candidate,
@@ -128,18 +129,18 @@ const LBF = (() => {
           };
         }
       }
-  
+
       // Explore if no target exists
       const legal = [1, 2, 3, 4].filter(a => {
         const p = [
           pos[0] + moves[a][0],
           pos[1] + moves[a][1]
         ];
-  
+
         return p.every(x => x >= 0 && x < N)
           && !blocked.has(id(p, N));
       });
-  
+
       return {
         target: -1,
         value: 0,
@@ -153,6 +154,47 @@ const LBF = (() => {
       };
     });
   }
+
+  // Pass the random generator in step():
+        ? locs.map((_,a)=>TrialPolicy.decide(s,a,random)) : teamOracle(s,blocked,random);
+
+  // Radius wiring in makeEpisode():
+  function makeEpisode({
+  N, nA, nF, nO, T, steps, seed,
+  agentCfg, policy="oracle", radius=5
+}) {
+    const board={
+  N, levels, blocks,
+  fLocs, fLevels, fTypes,
+  policy, radius, memory:[]
+};
+  */
+
+  function teamOracle(s,blocked) {
+    const {N,locs,levels,blocks,fLocs,fLevels,consumed} = s;
+    const ability = levels.reduce((total,level)=>total+level,0);
+    // Use shared geometry for ranking. Actual routes also avoid other players.
+    const walls = new Set(blocks.map(p=>id(p,N)));
+    const terrain = new Set(walls);
+    fLocs.forEach((p,i)=>{if (!consumed[i]) terrain.add(id(p,N));});
+    const centre = midpoint(locs);
+    const candidates = [];
+    fLocs.forEach((fruit,i)=>{
+      if (consumed[i] || fLevels[i]>ability) return;
+      // The virtual midpoint may itself coincide with a fruit or a wall.
+      const d = manhattan(centre,fruit)===0 ? 0 : route(N,centre,fruit,terrain).distance+1;
+      candidates.push({target:i, value:rewards[s.fTypes[i]], ability, midpointDistance:d});
+    });
+    candidates.sort((a,b)=>b.value-a.value || a.midpointDistance-b.midpointDistance || a.target-b.target);
+    return locs.map(pos=>{
+      for(const candidate of candidates){
+        const path=route(N,pos,fLocs[candidate.target],blocked);
+        if(Number.isFinite(path.distance)) return {...candidate,...path};
+      }
+      return {target:-1,value:0,distance:Infinity,action:0};
+    });
+  }
+
   // Port of original_oracle_policy: team midpoint, team strength and greedy moves.
   function baseline(s, blocked, random) {
     const {N,locs,levels,fLocs,fLevels,consumed} = s;
@@ -196,7 +238,7 @@ const LBF = (() => {
     // All agents see the same pre-move state.
     const decisions = s.policy==="baseline" ? baseline(s,blocked,random)
       : s.policy==="grill" || s.policy==="grillm"
-        ? locs.map((_,a)=>TrialPolicy.decide(s,a,random)) : teamOracle(s,blocked,random);
+        ? locs.map((_,a)=>TrialPolicy.decide(s,a,random)) : teamOracle(s,blocked);
     const next = locs.map((p,a) => {
       const d = moves[decisions[a].action], q = [p[0]+d[0],p[1]+d[1]];
       if (q.some(x=>x<0 || x>=N) || blocked.has(id(q,N))) return p;
@@ -215,10 +257,7 @@ const LBF = (() => {
     return {locs:next, consumed:collected, decisions, reward};
   }
 
-  function makeEpisode({
-  N, nA, nF, nO, T, steps, seed,
-  agentCfg, policy="oracle", radius=5
-}) {
+  function makeEpisode({N,nA,nF,nO,T,steps,seed,agentCfg,policy="oracle"}) {
     let state = seed >>> 0;
     function random(n) {
       state = (state+0x6D2B79F5) >>> 0;
@@ -243,11 +282,7 @@ const LBF = (() => {
       fLocs.push(cells.splice(Math.max(0,k),1)[0]);
     }
     const frames=[{locs,consumed:Array(nF).fill(false),ret:0}];
-    const board={
-  N, levels, blocks,
-  fLocs, fLevels, fTypes,
-  policy, radius, memory:[]
-};
+    const board={N,levels,blocks,fLocs,fLevels,fTypes,policy,memory:[]};
     for (let t=0;t<steps;t++) {
       const prev=frames[t];
       const result=step({...board,locs:prev.locs,consumed:prev.consumed},random);

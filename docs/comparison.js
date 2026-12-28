@@ -25,6 +25,7 @@ function comparisonPlayer(icons) {
     if(canvas.width!==side || canvas.height!==side) canvas.width=canvas.height=side;
     c.setTransform(size/100,0,0,size/100,0,0);
     c.fillStyle="#fff"; c.fillRect(0,0,n*100,n*100);
+    /* Archived visibility rings and matching agent badge.
     // Older recordings used global vision and have no per-agent visibility mask.
     const localVision = ep.policy==="oracle" && ep.frames[0].decisions?.[0]?.visible;
     const tint = i => `hsl(${(204+i*137.5)%360},78%,41%)`;
@@ -46,6 +47,10 @@ function comparisonPlayer(icons) {
       });
       c.restore();
     }
+
+        c.fillStyle=localVision?tint(agent):"#075e60"; c.fillRect(l+1,t+1,36,28);
+    */
+
     c.strokeStyle="#ced7dc"; c.lineWidth=2;
     c.beginPath();
     for(let i=0;i<=n;i++){
@@ -66,7 +71,7 @@ function comparisonPlayer(icons) {
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText("+"+points,l+25,t+16);
       }
       if(agent!==undefined){
-        c.fillStyle=localVision?tint(agent):"#075e60"; c.fillRect(l+1,t+1,36,28);
+        c.fillStyle="#075e60"; c.fillRect(l+1,t+1,36,28);
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText(agent,l+19,t+16);
       }
     }
