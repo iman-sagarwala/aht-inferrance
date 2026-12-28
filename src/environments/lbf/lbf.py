@@ -670,14 +670,53 @@ class LBFEnv(Environment):
             jnp.where(valid & (values == values.max()), mid_dist, jnp.inf)
         )
         has_target = valid.any()
-        action = jnp.where(has_target, actions[best], Action.NONE.value)
-        jax.debug.print(
-            "t={t} agent={i} team_ability={ability} "
-            "midpoint_cost={mid} distances={distances} values={values} target={target} action={action}",
-            t=state.time, i=agent_idx, ability=available_ability,
-            mid=mid_dist, distances=distances, values=values,
-            target=jnp.where(has_target, best, -1), action=action,
+        # Explore when no attainable target is visible
+        move_actions = jnp.array([
+            Action.NORTH.value,
+            Action.SOUTH.value,
+            Action.WEST.value,
+            Action.EAST.value,
+        ])
+        
+        legal = jax.vmap(
+            lambda a: self.is_valid_action(a, agent_idx, state)
+        )(move_actions)
+        
+        explore_key = jax.random.fold_in(key, state.time)
+        explore_key = jax.random.fold_in(explore_key, agent_idx)
+        
+        scores = jax.random.uniform(explore_key, (4,))
+        
+        explore_action = jnp.where(
+            legal.any(),
+            move_actions[jnp.argmax(jnp.where(legal, scores, -1.0))],
+            Action.NONE.value
         )
+        
+        action = jnp.where(
+            has_target,
+            actions[best],
+            explore_action
+        )
+        jax.debug.print(
+            "t={t} agent={i} "
+            "visible={visible} ability={ability} "
+            "midpoint={centre} "
+            "visible_fruits={fruits} "
+            "distances={distances} values={values} "
+            "target={target} action={action}",
+        
+            t=state.time,
+            i=agent_idx,
+            visible=visible,
+            ability=available_ability,
+            centre=centre,
+            fruits=visible_fruits,
+            distances=distances,
+            values=values,
+            target=jnp.where(has_target, best, -1),
+            action=action,
+        )        
         return action
 
     # Max Taylor-Davies, 11d3c12. Inline the original Manhattan distance
