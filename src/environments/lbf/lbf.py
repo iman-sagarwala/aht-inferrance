@@ -622,24 +622,28 @@ class LBFEnv(Environment):
             lambda fruit: self._astar_to_fruit(start, fruit, state)
         )(state.fruit_locs)
 
-        # Chebyshev radius for estimates only. Loading still uses Manhattan distance.
-        offsets = state.agent_locs[:, None, :] - state.fruit_locs[None, :, :]
-        nearby = jnp.abs(offsets).max(axis=-1) <= 1
-        nearby = nearby.at[agent_idx, :].set(True)
-        available_ability = jnp.sum(nearby * state.agent_levels[:, None], axis=0)
+        # Assume full team support for valuation. Only adjacent loaders contribute in step_env.
+        available_ability = state.agent_levels.sum()
         attainable = state.fruit_levels <= available_ability
         valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
         values = jnp.where(valid, state.fruit_levels, 0)
+        # Shared ranking ignores temporary player occupancy, unlike real movement.
+        centre = self.centre_of_players(state)
+        terrain = state.replace(agent_locs=state.agent_locs[:0])
+        mid_dist = self.fruit_distances(terrain, centre) + 1
+        mid_dist = jnp.where(jnp.all(state.fruit_locs == centre, axis=1), 0, mid_dist)
+        # If the virtual centre is isolated, retain reachable candidates in index order.
+        mid_dist = jnp.minimum(mid_dist, self.grid_size ** 2 + 1)
         best = jnp.argmin(
-            jnp.where(valid & (values == values.max()), distances, jnp.inf)
+            jnp.where(valid & (values == values.max()), mid_dist, jnp.inf)
         )
         has_target = valid.any()
         action = jnp.where(has_target, actions[best], Action.NONE.value)
         jax.debug.print(
-            "t={t} agent={i} nearby={nearby} ability={ability} "
-            "distances={distances} values={values} target={target} action={action}",
-            t=state.time, i=agent_idx, nearby=nearby, ability=available_ability,
-            distances=distances, values=values,
+            "t={t} agent={i} team_ability={ability} "
+            "midpoint_cost={mid} distances={distances} values={values} target={target} action={action}",
+            t=state.time, i=agent_idx, ability=available_ability,
+            mid=mid_dist, distances=distances, values=values,
             target=jnp.where(has_target, best, -1), action=action,
         )
         return action

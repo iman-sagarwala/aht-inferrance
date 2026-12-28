@@ -36,35 +36,44 @@ const LBF = (() => {
     return {distance:Infinity, action:0};
   }
 
-  function decide(s, a, blocked) {
-    const {N,locs,levels,fLocs,fLevels,consumed} = s;
-    let best = {target:-1, value:0, distance:Infinity, action:0};
-    fLocs.forEach((fruit,i) => {
-      if (consumed[i] || fLevels[i] < best.value) return;
-      // Count self once at any distance and teammates in the eight surrounding cells.
-      let ability = levels[a];
-      locs.forEach(([r,c],b) => {
-        if (a!==b && Math.max(Math.abs(r-fruit[0]),Math.abs(c-fruit[1]))<=1)
-          ability += levels[b];
-      });
-      if (ability < fLevels[i]) return;
-      const path = route(N,locs[a],fruit,blocked);
-      if (!Number.isFinite(path.distance)) return;
-      if (fLevels[i]>best.value || path.distance<best.distance)
-        best = {target:i, value:fLevels[i], ability, ...path};
+  function midpoint(locs) {
+    return [0,1].map(axis => {
+      const mean = locs.reduce((sum,p)=>sum+p[axis],0)/locs.length;
+      // jnp.round breaks exact ties toward the even integer.
+      return mean%1===0.5 ? 2*Math.round(mean/2) : Math.round(mean);
     });
-    return best;
+  }
+
+  function teamOracle(s,blocked) {
+    const {N,locs,levels,blocks,fLocs,fLevels,consumed} = s;
+    const ability = levels.reduce((total,level)=>total+level,0);
+    // Use shared geometry for ranking. Actual routes also avoid other players.
+    const walls = new Set(blocks.map(p=>id(p,N)));
+    const terrain = new Set(walls);
+    fLocs.forEach((p,i)=>{if (!consumed[i]) terrain.add(id(p,N));});
+    const centre = midpoint(locs);
+    const candidates = [];
+    fLocs.forEach((fruit,i)=>{
+      if (consumed[i] || fLevels[i]>ability) return;
+      // The virtual midpoint may itself coincide with a fruit or a wall.
+      const d = manhattan(centre,fruit)===0 ? 0 : route(N,centre,fruit,terrain).distance+1;
+      candidates.push({target:i, value:fLevels[i], ability, midpointDistance:d});
+    });
+    candidates.sort((a,b)=>b.value-a.value || a.midpointDistance-b.midpointDistance || a.target-b.target);
+    return locs.map(pos=>{
+      for(const candidate of candidates){
+        const path=route(N,pos,fLocs[candidate.target],blocked);
+        if(Number.isFinite(path.distance)) return {...candidate,...path};
+      }
+      return {target:-1,value:0,distance:Infinity,action:0};
+    });
   }
 
   // Port of original_oracle_policy: team midpoint, team strength and greedy moves.
   function baseline(s, blocked, random) {
     const {N,locs,levels,fLocs,fLevels,consumed} = s;
     const ability = levels.reduce((sum,x)=>sum+x,0);
-    const centre = [0,1].map(axis => {
-      const mean = locs.reduce((sum,p)=>sum+p[axis],0)/locs.length;
-      // jnp.round breaks exact ties toward the even integer.
-      return mean%1===0.5 ? 2*Math.round(mean/2) : Math.round(mean);
-    });
+    const centre = midpoint(locs);
     let target = -1, value = 0, distance = Infinity;
     fLocs.forEach((fruit,i) => {
       if (consumed[i] || fLevels[i]>ability) return;
@@ -101,8 +110,8 @@ const LBF = (() => {
     fLocs.forEach((p,i) => { if (!consumed[i]) blocked.add(id(p,N)); });
     // All agents see the same pre-move state.
     const decisions = s.policy==="baseline" ? baseline(s,blocked,random)
-      : locs.map((_,a) => s.policy==="grill" || s.policy==="grillm"
-        ? TrialPolicy.decide(s,a,random) : decide(s,a,blocked));
+      : s.policy==="grill" || s.policy==="grillm"
+        ? locs.map((_,a)=>TrialPolicy.decide(s,a,random)) : teamOracle(s,blocked);
     const next = locs.map((p,a) => {
       const d = moves[decisions[a].action], q = [p[0]+d[0],p[1]+d[1]];
       if (q.some(x=>x<0 || x>=N) || blocked.has(id(q,N))) return p;

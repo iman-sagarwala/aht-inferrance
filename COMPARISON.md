@@ -20,7 +20,7 @@ Both engines use Mulberry32 for board generation and sampled decisions.
 They block movement into occupied starting cells, obstacles and unconsumed
 fruits. Lowest agent index wins ties for an empty cell. Only orthogonal
 LOAD actions contribute to collection. Each collected level is credited once
-to the team. Diagonal support only affects the A* estimate. The original
+to the team. The A* Oracle assumes all agents can help, regardless of distance. Ties use A* from the rounded team midpoint, ignoring temporary agent occupancy. The midpoint is a virtual origin even on a blocked cell. Agents skip targets they cannot reach and walk from their own positions around other agents. Coordination and progress are not guaranteed. The original
 training interface retains scalar learner actions and individual rewards.
 Use the comparison runner for matched seeds, obstacles and team scoring.
 JAX and JS numerical precision differs, so draws near a probability boundary

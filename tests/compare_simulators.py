@@ -34,3 +34,22 @@ for config in (dict(N=8,nA=2,nF=5,T=3,nO=6,steps=30,seed=0),
                 actions=[d["action"] for d in js_ep["frames"][i-1]["decisions"]]
                 assert frame["actions"]==actions,(i,frame["actions"],actions)
         print("PASS",policy,config["seed"],frame["ret"])
+
+# Previously both agents idled, then split when only the strength rule changed.
+from lbf_comparison import initial_board, runner, LBFEnvParams, jnp
+_, orchard = initial_board(8, 2, 2, 4, 3, 0)
+orchard = orchard.replace(
+    agent_locs=jnp.array([[4,6],[5,5]]), agent_levels=jnp.array([2,1]),
+    blocks=jnp.array([[3,1],[4,2],[5,3],[7,5]]),
+    fruit_locs=jnp.array([[4,3],[6,1]]), fruit_levels=jnp.array([3,3]))
+tick = runner(8,2,2,3,"oracle")
+params = LBFEnvParams(team_reward=True,move_penalty=0.,load_penalty=0.)
+collected = []
+for t in range(1,21):
+    orchard, _, _, reward, done = tick(orchard,None,jnp.zeros(2),params)
+    if reward:
+        collected.append((t,int(reward)))
+    if done:
+        break
+assert collected == [(8,3),(17,3)], collected
+print("PASS midpoint orchard",collected)

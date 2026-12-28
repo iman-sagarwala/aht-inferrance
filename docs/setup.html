@@ -72,7 +72,7 @@
         <option value="grill">GRILL · trial</option>
         <option value="baseline">Original Oracle</option>
       </select>
-      <div style="font-size:13px;color:#435460">GRILL-M and your A* Oracle stay on boards 2 and 3. All agents on each board use its policy.</div>
+      <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. Board 3 assumes full team strength and breaks ties by obstacle-aware distance from the team midpoint. Agents walk their own A* routes.</div>
       <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
       <div class="row"><label for="agents">Number of agents <b id="agents-v">2</b></label><input id="agents" type="range" min="2" max="25" value="2"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
@@ -127,7 +127,7 @@
 </div>
 <script src="weights.js"></script>
 <script src="trial.js"></script>
-<script src="oracle.js?v=compare1"></script>
+<script src="oracle.js?v=midpoint3"></script>
 <script src="runs.js?v=compare1"></script>
 <script src="comparison.js"></script>
 <script>
