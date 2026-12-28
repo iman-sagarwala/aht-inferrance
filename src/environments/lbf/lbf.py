@@ -626,17 +626,38 @@ class LBFEnv(Environment):
                 jnp.where(found, first[u], Action.NONE.value))
 
     def oracle_policy(
-        self, key: chex.PRNGKey, state: LBFEnvState, agent_idx: int
-    ) -> chex.Array:
+    self, key: chex.PRNGKey, state: LBFEnvState,
+    agent_idx: int, visibility_radius: int = 5
+) -> chex.Array:
         start = state.agent_locs[agent_idx]
+            # Identify agents within visibility radius
+        visible = jnp.max(
+            jnp.abs(state.agent_locs - start),
+            axis=-1
+        ) <= visibility_radius
+            # Identify fruits within visibility radius
+        visible_fruits = jnp.max(
+            jnp.abs(state.fruit_locs - start),
+            axis=-1
+        ) <= visibility_radius
         distances, actions = jax.vmap(
             lambda fruit: self._astar_to_fruit(start, fruit, state)
         )(state.fruit_locs)
+        
 
         # Assume full team support for valuation. Only adjacent loaders contribute in step_env.
-        available_ability = state.agent_levels.sum()
+        # Assume cooperation with visible teammates
+        available_ability = jnp.sum(
+            jnp.where(visible, state.agent_levels, 0)
+        )
         attainable = state.fruit_levels <= available_ability
-        valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
+       #restrict available fruits to what is within the radius and visible and nonconsumed
+        valid = (
+            ~state.fruit_consumed
+            & visible_fruits
+            & attainable
+            & jnp.isfinite(distances)
+        )
         values = jnp.where(valid, fruit_rewards(state.fruit_types), 0)
         # Shared ranking ignores temporary player occupancy, unlike real movement.
         centre = self.centre_of_players(state)
@@ -671,7 +692,13 @@ class LBFEnv(Environment):
 
         own_fruit_vals *= attainable.astype(int)
 
-        centre = self.centre_of_players(state)
+        # Calculate midpoint using visible agents only
+        centre = jnp.round(
+            jnp.sum(
+                state.agent_locs * visible[:, None],
+                axis=0
+            ) / jnp.sum(visible)
+        ).astype(jnp.int32)
         distances = jnp.abs(state.fruit_locs - centre).sum(axis=-1)
         distances = jnp.where(
             own_fruit_vals == own_fruit_vals.max(), distances, jnp.inf
