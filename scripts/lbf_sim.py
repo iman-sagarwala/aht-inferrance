@@ -43,7 +43,7 @@ def simulate(q, compare=False):
     policy = q.get("policy", ["grill"])[0]
     result = episode(**cfg, policy=policy)
     if compare:
-        result["comparisons"] = [episode(**cfg,policy=p)["episode"] for p in ("grillm","oracle")]
+        result["comparisons"] = [episode(**cfg,policy=p)["episode"] for p in ("grillm","oracle","grillm_astar")]
     return result
 
 

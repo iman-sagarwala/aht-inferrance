@@ -81,15 +81,21 @@ def runner(N, nA, nF, T, policy):
         mate = jnp.argmin(jnp.abs(pos[:,None]-pos).sum(-1)+1000*jnp.eye(nA),axis=1)
         own = jnp.column_stack((pos,state.agent_levels))
         obs = jnp.concatenate([fruit_obs,own,own[mate]],axis=1)
-        if policy=="grillm":
+        model = "grillm" if policy=="grillm_astar" else policy
+        if model=="grillm":
             x = jnp.concatenate([obs,jax.nn.one_hot(prev,6)],axis=1)
             (c,h),z = encoder.apply(w["encoder"],(c,h),(x[:,None],jnp.zeros((nA,1),bool)))
             obs = jnp.concatenate([obs,z[:,0]],axis=1)
-        dist = actor.apply(w[policy],obs,method="_action_dist")
+        dist = actor.apply(w[model],obs,method="_action_dist")
         logits = dist.logits.at[:,:5].set(jnp.where(mask,dist.logits[:,:5],-jnp.inf))
         probs = jax.nn.softmax(logits)
         goal = jnp.minimum((jnp.cumsum(probs,axis=1)<=draws[:,None]).sum(-1),5)
         target = slots[ids,jnp.minimum(goal,4)]
+        if policy=="grillm_astar":
+            routes = jax.vmap(lambda start, fruit: env._astar_to_fruit(
+                start, fruit, state)[1])(pos, state.fruit_locs[target])
+            actions = jnp.where(goal==5, Action.NONE.value, routes)
+            return actions,(h,c,actions)
         delta = state.fruit_locs[target]-pos
         x = jnp.concatenate([jnp.sign(delta),jnp.abs(delta)/8.,
                              (jnp.abs(delta).sum(-1,keepdims=True)==1)],axis=1)
@@ -97,7 +103,7 @@ def runner(N, nA, nF, T, policy):
         actions = jnp.where(goal==5,0,moves)
         return actions,(h,c,actions)
 
-    if policy in ("grill","grillm"):
+    if policy in ("grill","grillm","grillm_astar"):
         weights()  # load concrete arrays before tracing
 
     @jax.jit
@@ -115,7 +121,7 @@ def runner(N, nA, nF, T, policy):
 
 
 def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
-    if policy not in ("grill","grillm","oracle","baseline"):
+    if policy not in ("grill","grillm","oracle","baseline","grillm_astar"):
         raise ValueError("Unknown comparison policy")
     rng,s = initial_board(N,nA,nF,nO,T,seed,agentCfg)
     tick = runner(N,nA,nF,T,policy)

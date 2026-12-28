@@ -27,7 +27,7 @@ const TrialPolicy = (() => {
     memory.h=memory.c.map((v,k)=>o[k]*Math.tanh(v));
     return dense(dense(memory.h,encoder.Dense_0).map(v=>Math.max(0,v)),encoder.Dense_1).map(sigmoid);
   }
-  function decide(s,a,random) {
+  function decide(s,a,random,pathTo) {
     const w=LBFWeights, p=s.locs[a];
     const dist=q=>Math.abs(q[0]-p[0])+Math.abs(q[1]-p[1]);
     // The repository actor has five fruit slots and one idle goal.
@@ -44,14 +44,21 @@ const TrialPolicy = (() => {
     s.locs.forEach((q,i)=>{if(i!==a && dist(q)<dist(s.locs[mate])) mate=i;});
     obs.push(...p,s.levels[a],...s.locs[mate],s.levels[mate]);
     const m=s.memory[a] ||= {h:Array(64).fill(0),c:Array(64).fill(0),last:0};
-    const x=s.policy==="grillm"?obs.concat(embed(obs,m,w.encoder)):obs;
-    const scores=logits(x,w[s.policy]);
+    const model=s.policy==="grillm_astar"?"grillm":s.policy;
+    const x=model==="grillm"?obs.concat(embed(obs,m,w.encoder)):obs;
+    const scores=logits(x,w[model]);
     for(let k=0;k<5;k++) if(slots[k]===undefined || s.consumed[slots[k]]) scores[k]=-Infinity;
     const max=Math.max(...scores), probs=scores.map(v=>Math.exp(v-max));
     let draw=random(4294967296)/4294967296*probs.reduce((a,b)=>a+b,0);
     const goal=probs.findIndex(v=>(draw-=v)<0);
     if(goal===5 || goal<0) {m.last=0;return {target:-1,action:0};}
     const target=slots[goal], q=s.fLocs[target], dy=q[0]-p[0], dx=q[1]-p[1];
+    if(pathTo){
+      // Keep the sampled goal even when the loading cells are blocked.
+      const path=pathTo(target);
+      m.last=path.action;
+      return {target,action:m.last,pathSteps:Number.isFinite(path.distance)?path.distance:null};
+    }
     const inputs=[Math.sign(dy),Math.sign(dx),Math.abs(dy)/8,Math.abs(dx)/8,Number(dist(q)===1)];
     const moves=logits(inputs,w.controller);
     m.last=moves.indexOf(Math.max(...moves));

@@ -1,11 +1,11 @@
 "use strict";
-const policyLabels = {grill:"GRILL", grillm:"GRILL-M", oracle:"Oracle A*", baseline:"Original Oracle"};
+const policyLabels = {grill:"GRILL", grillm:"GRILL-M", grillm_astar:"GRILL-M + A*", oracle:"Oracle A*", baseline:"Original Oracle"};
 
 function comparisonPlayer(icons) {
   const $ = id => document.getElementById(id);
   let f=0, liveFrame=0, end=0, timer=null, recording=false, episodes=[], meta, colour;
   const boardHost=$("boards");
-  const panels=Array.from({length:3},(_,i)=>{
+  const panels=Array.from({length:4},(_,i)=>{
     const panel=document.createElement("article");
     panel.innerHTML=`<header><strong></strong><span></span></header>
       <canvas></canvas><div class="totals"></div><div class="choices"></div>`;
@@ -84,7 +84,7 @@ function comparisonPlayer(icons) {
     panel.querySelector(".choices").textContent=frame.decisions ? frame.decisions.map((d,i)=>{
       const action=meta.action_names[d.action];
       if (d.target<0) return "Agent "+i+" · "+action+(ep.policy.startsWith("grill")?" · idle":" · no target");
-      let extra="";
+      let extra=d.pathSteps===undefined?"":d.pathSteps===null?" ? blocked":" ? A* "+d.pathSteps+" steps";
       if(d.ability!==undefined) extra=" · ability "+d.ability+(ep.policy==="oracle"?" · A* ":" · midpoint ")+d.distance;
       const t=d.target, points=ep.fruit_rewards?.[t] ?? ep.fruit_levels[t];
       return "Agent "+i+" · "+action+" → "+meta.fruit_names[ep.fruit_types[t]]+
@@ -139,7 +139,7 @@ function comparisonPlayer(icons) {
   $("resume").onclick=library.resume;
   function load(cfg) {
     const data=LBF.makeEpisode(cfg);
-    data.comparisons=["grillm","oracle"].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
+    data.comparisons=["grillm","oracle","grillm_astar"].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
     library.live(data,()=>liveFrame);
     show(data,0,false);
   }

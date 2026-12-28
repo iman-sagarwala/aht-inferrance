@@ -2,9 +2,13 @@
 
 Open the simulator or setup page and use the first board selector to choose
 GRILL or Original Oracle. Boards two and three run GRILL-M and Oracle A*.
+Board four uses the same GRILL-M encoder, goal weights and sampling as board two.
+Each robot uses A* to reach a free loading cell beside its sampled fruit.
+A blocked path causes a wait for one step. The next decision uses the actual
+previous action, so subsequent goals can diverge as the boards evolve.
 Each board controls all its agents with one policy. Play, Step and the slider
 share a clock. A board that finishes early stays on its final frame.
-Save full run stores all three trajectories locally. Pre-comparison recordings
+Save full run stores all four trajectories locally. Pre-comparison recordings
 still replay as a single board.
 
 ## Fixed rewards
@@ -21,13 +25,13 @@ Run `python scripts/lbf_sim.py` from the repository root. The local page and
 GitHub Pages run the browser engine. The local Python endpoint
 `/api/compare?grid=8&agents=2&fruits=5&types=3&obst=6&steps=30&seed=0&policy=grill`
 independently runs the comparison using JAX. Use `levels=2,1` for explicit
-setup levels. For one policy use `/api/episode` with grill, grillm, oracle or
+setup levels. For one policy use `/api/episode` with grill, grillm, grillm_astar, oracle or
 baseline. The first call for a shape can take time to compile.
 
 Both engines use Mulberry32 for board generation and sampled decisions.
 They block movement into occupied starting cells, obstacles and unconsumed
 fruits. Lowest agent index wins ties for an empty cell. Only orthogonal
-LOAD actions contribute to collection. Each collected level is credited once
+LOAD actions contribute to collection. Each collected fruit reward is credited once
 to the team. The A* Oracle assumes all agents can help, regardless of distance. Ties use A* from the rounded team midpoint, ignoring temporary agent occupancy. The midpoint is a virtual origin even on a blocked cell. Agents skip targets they cannot reach and walk from their own positions around other agents. Coordination and progress are not guaranteed. The original
 training interface retains scalar learner actions and individual rewards.
 Use the comparison runner for matched seeds, obstacles and team scoring.
@@ -57,5 +61,5 @@ research comparisons. Do not interpret trial scores as a replication.
 Run `node tests/lbf_oracle.test.js` and `python tests/compare_simulators.py`.
 The latter requires Node and the repository Python dependencies. It compares
 all agents' actions, positions, fruit consumption and cumulative rewards
-at every timestep across three seeded boards and four policies.
+at every timestep across three seeded boards and five policies.
 Run `node tests/lbf_scores.cjs` to check every frame and print mean points for seeds 0-49 on 8x8 boards with two agents, five fruits, six obstacles and a 30-step limit.

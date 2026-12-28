@@ -18,7 +18,7 @@ for config in (dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
         query["levels"]=[",".join(str(a["level"]) for a in config["agentCfg"])]
     data=simulate(query,compare=True)
     runs=[data["episode"],*data["comparisons"]]
-    assert [ep["policy"] for ep in runs]==["grill","grillm","oracle"]
+    assert [ep["policy"] for ep in runs]==["grill","grillm","oracle","grillm_astar"]
     runs.append(simulate(dict(query,policy=["baseline"]))["episode"])
     for py in runs:
         policy=py["policy"]

@@ -111,7 +111,7 @@ function createRunLibrary(host, show) {
       const data = {...current, colour:document.getElementById("blockc").value};
       const ep = data.episode;
       const title = name.value.trim() || label(ep) + " · " + new Date().toLocaleString();
-      const summary = [data.comparisons ? label(ep) + " / GRILL-M / A*" : label(ep), "seed " + ep.seed, ep.agent_levels.length + " agents",
+      const summary = [[ep,...(data.comparisons||[])].map(label).join(" / "), "seed " + ep.seed, ep.agent_levels.length + " agents",
         "Rewards " + [ep,...(data.comparisons||[])].map(e=>e.frames[e.steps].ret).join(" / ")].join(" · ");
       await transaction("readwrite", (runs,frames) => {
         const req = runs.add({title,summary});

@@ -237,6 +237,9 @@ const LBF = (() => {
     fLocs.forEach((p,i) => { if (!consumed[i]) blocked.add(id(p,N)); });
     // All agents see the same pre-move state.
     const decisions = s.policy==="baseline" ? baseline(s,blocked,random)
+      : s.policy==="grillm_astar"
+        ? locs.map((pos,a)=>TrialPolicy.decide(s,a,random,
+            i=>route(N,pos,fLocs[i],blocked)))
       : s.policy==="grill" || s.policy==="grillm"
         ? locs.map((_,a)=>TrialPolicy.decide(s,a,random)) : teamOracle(s,blocked);
     const next = locs.map((p,a) => {
