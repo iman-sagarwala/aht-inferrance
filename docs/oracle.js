@@ -2,6 +2,7 @@
 
 // Shared by the simulator and the setup preview. Coordinates are [row, column].
 const LBF = (() => {
+  const rewards = [2,4,6,10,5]; // apple, orange, pear, mango, plum
   const moves = [[0,0], [-1,0], [1,0], [0,-1], [0,1], [0,0]];
   const actions = ["None", "North", "South", "West", "East", "Load"];
   const manhattan = (a,b) => Math.abs(a[0]-b[0]) + Math.abs(a[1]-b[1]);
@@ -57,7 +58,7 @@ const LBF = (() => {
       if (consumed[i] || fLevels[i]>ability) return;
       // The virtual midpoint may itself coincide with a fruit or a wall.
       const d = manhattan(centre,fruit)===0 ? 0 : route(N,centre,fruit,terrain).distance+1;
-      candidates.push({target:i, value:fLevels[i], ability, midpointDistance:d});
+      candidates.push({target:i, value:rewards[s.fTypes[i]], ability, midpointDistance:d});
     });
     candidates.sort((a,b)=>b.value-a.value || a.midpointDistance-b.midpointDistance || a.target-b.target);
     return locs.map(pos=>{
@@ -78,8 +79,9 @@ const LBF = (() => {
     fLocs.forEach((fruit,i) => {
       if (consumed[i] || fLevels[i]>ability) return;
       const d = manhattan(centre,fruit);
-      if (fLevels[i]>value || (fLevels[i]===value && d<distance)) {
-        target=i; value=fLevels[i]; distance=d;
+      const points = rewards[s.fTypes[i]];
+      if (points>value || (points===value && d<distance)) {
+        target=i; value=points; distance=d;
       }
     });
     const choice = {target,value,distance,ability};
@@ -124,7 +126,7 @@ const LBF = (() => {
       const strength = locs.reduce((sum,p,a) =>
         sum + (decisions[a].action===5 && manhattan(p,fLocs[i])===1 ? levels[a] : 0), 0);
       if (strength < fLevels[i]) return false;
-      reward += fLevels[i];
+      reward += rewards[s.fTypes[i]];
       return true;
     });
     return {locs:next, consumed:collected, decisions, reward};
@@ -147,6 +149,7 @@ const LBF = (() => {
     const blocks=cells.splice(0,nO), locs=cells.splice(0,nA);
     const fTypes=Array.from({length:nF},()=>random(T));
     const total=levels.reduce((s,v)=>s+v,0);
+    const fruit_rewards=fTypes.map(t=>rewards[t]);
     const fLevels=Array.from({length:nF},()=>1+random(agentCfg ? total : Math.min(7,total)));
     const fLocs=[];
     for (let i=0;i<nF;i++) {
@@ -165,10 +168,10 @@ const LBF = (() => {
     }
     return {
       meta:{grid_size:N,n_fruits:nF,fruit_names:["apple","orange","pear","mango","plum"].slice(0,T),action_names:actions},
-      episode:{seed,policy,steps:frames.length-1,max_reward:fLevels.reduce((s,v)=>s+v,0),
+      episode:{seed,policy,steps:frames.length-1,fruit_rewards,max_reward:fruit_rewards.reduce((s,v)=>s+v,0),
         agent_levels:levels,blocks,fruit_locs:fLocs,fruit_types:fTypes,fruit_levels:fLevels,frames}
     };
   }
-  return {step,makeEpisode};
+  return {step,makeEpisode,rewards};
 })();
 if (typeof module !== "undefined") module.exports = LBF;

@@ -37,8 +37,8 @@ const TrialPolicy = (() => {
     const obs=[];
     for(let k=0;k<5;k++){
       const i=slots[k];
-      if(i===undefined || s.consumed[i]) obs.push(-1,-1,-1,-1,-1,-1);
-      else obs.push(...s.fLocs[i],s.fLevels[i],...[0,1,2].map(t=>Number(t===s.fTypes[i])));
+      if(i===undefined || s.consumed[i]) obs.push(-1,-1,-1,-1,-1,-1,-1,-1);
+      else obs.push(...s.fLocs[i],s.fLevels[i],...[0,1,2,3,4].map(t=>Number(t===s.fTypes[i])));
     }
     let mate=a===0?1:0;
     s.locs.forEach((q,i)=>{if(i!==a && dist(q)<dist(s.locs[mate])) mate=i;});
@@ -55,7 +55,7 @@ const TrialPolicy = (() => {
     const inputs=[Math.sign(dy),Math.sign(dx),Math.abs(dy)/8,Math.abs(dx)/8,Number(dist(q)===1)];
     const moves=logits(inputs,w.controller);
     m.last=moves.indexOf(Math.max(...moves));
-    return {target,action:m.last,value:s.fLevels[target]};
+    return {target,action:m.last};
   }
   return {decide};
 })();

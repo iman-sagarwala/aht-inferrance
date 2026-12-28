@@ -31,7 +31,7 @@ def simulate(q, compare=False):
 
     cfg = dict(N=num("grid",3,50,8), nA=num("agents",2,25,2),
                nF=num("fruits",1,100,5), nO=num("obst",0,300,6),
-               T=num("types",1,5,3), steps=num("steps",5,300,30),
+               T=num("types",1,5,5), steps=num("steps",5,300,30),
                seed=num("seed",0,10**9,0))
     if cfg["nA"] + cfg["nF"] + cfg["nO"] > cfg["N"]**2:
         raise ValueError("Too many agents, blocks and fruits")

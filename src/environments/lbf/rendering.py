@@ -69,7 +69,7 @@ class Viewer(object):
 
         self.agent_icon = pyglet.resource.image("agent.png")
         self.food_icons = [
-            pyglet.resource.image(fn) for fn in ["apple.png", "orange.png", "pear.png"]
+            pyglet.resource.image(fn) for fn in ["apple.png", "orange.png", "pear.png", "mango.png", "plum.png"]
         ]
 
     def close(self):

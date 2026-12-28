@@ -12,6 +12,14 @@ from jax.experimental import checkify
 from ..environment import EnvState, EnvParams, Environment
 
 
+# Type IDs match the simulator icon order. Levels only set the loading threshold.
+FRUIT_REWARDS = (2, 4, 6, 10, 5)  # apple, orange, pear, mango, plum
+
+
+def fruit_rewards(types):
+    return jnp.asarray(FRUIT_REWARDS)[types]
+
+
 class Action(Enum):
     NONE = 0
     NORTH = 1
@@ -78,6 +86,8 @@ class LBFEnv(Environment):
         self.grid_size = grid_size
         self.n_players = n_players
         self.n_fruits = n_fruits
+        if not 1 <= n_fruit_types <= len(FRUIT_REWARDS):
+            raise ValueError("Expected 1 to 5 fruit types")
         self.n_fruit_types = n_fruit_types
         self.max_player_level = max_player_level
         self.include_agent_features = include_agent_features
@@ -242,11 +252,11 @@ class LBFEnv(Environment):
     def compute_reward(
         self, agent_type: int, fruit_type: int, fruit_level: int
     ) -> chex.Array:
-        return fruit_level
+        return fruit_rewards(fruit_type)
 
     def compute_max_available_reward(self, state: LBFEnvState) -> chex.Array:
         attainable = state.fruit_levels <= state.agent_levels.sum()
-        return jnp.sum(state.fruit_levels * attainable)
+        return jnp.sum(fruit_rewards(state.fruit_types) * attainable)
 
     def is_valid_action(
         self,
@@ -308,11 +318,12 @@ class LBFEnv(Environment):
         self, key: chex.PRNGKey, agent_locs: chex.Array, agent_levels: chex.Array
     ) -> Tuple[chex.Array, chex.Array, chex.Array, chex.Array]:
         # sample types
-        types = jax.random.randint(key, (self.n_fruits,), 0, self.n_fruit_types)
+        key, type_key, level_key = jax.random.split(key, 3)
+        types = jax.random.randint(type_key, (self.n_fruits,), 0, self.n_fruit_types)
 
         # sample levels
         max_level = agent_levels.sum()
-        levels = jax.random.randint(key, (self.n_fruits,), 1, max_level + 1)
+        levels = jax.random.randint(level_key, (self.n_fruits,), 1, max_level + 1)
 
         # initialize positions array with -1s
         positions = jnp.full((self.n_fruits, 2), -1, dtype=jnp.int32)
@@ -432,7 +443,7 @@ class LBFEnv(Environment):
             )
 
         # initialize observation vector
-        agent_chunks_len = (chunk_len * self.n_players) - 3
+        agent_chunks_len = (chunk_len * self.n_players) - self.n_fruit_types
         obs = jnp.zeros(
             ((chunk_len * self.n_fruits) + agent_chunks_len), dtype=jnp.float32
         )
@@ -492,7 +503,7 @@ class LBFEnv(Environment):
     ) -> spaces.Box:
         """Observation space of the environment."""
         chunk_len = 3 + self.n_fruit_types
-        obs_len = (chunk_len * self.n_fruits) + (chunk_len * self.n_players) - 3
+        obs_len = (chunk_len * self.n_fruits) + (chunk_len * self.n_players) - self.n_fruit_types
 
         min_obs = -1.0 * jnp.ones((obs_len,), dtype=jnp.float32)
 
@@ -626,7 +637,7 @@ class LBFEnv(Environment):
         available_ability = state.agent_levels.sum()
         attainable = state.fruit_levels <= available_ability
         valid = ~state.fruit_consumed & attainable & jnp.isfinite(distances)
-        values = jnp.where(valid, state.fruit_levels, 0)
+        values = jnp.where(valid, fruit_rewards(state.fruit_types), 0)
         # Shared ranking ignores temporary player occupancy, unlike real movement.
         centre = self.centre_of_players(state)
         terrain = state.replace(agent_locs=state.agent_locs[:0])
@@ -684,10 +695,9 @@ class LBFEnv(Environment):
     def fruit_values(
         self, state: LBFEnvState, agent_idx, include_consumed=False
     ) -> chex.Array:
-        vals = state.fruit_levels
+        vals = fruit_rewards(state.fruit_types)
         consumed_val = jnp.where(include_consumed, 1, 0)
         return vals * jnp.where(state.fruit_consumed, consumed_val, 1)
-        # return jnp.where(state.fruit_consumed, 0, state.fruit_levels * vals)
 
     def load_or_move_towards(
         self,
@@ -797,7 +807,7 @@ def make(
     grid_size=8,
     n_players=2,
     n_fruits=5,
-    n_fruit_types=3,
+    n_fruit_types=5,
     max_player_level=2,
     include_agent_features=True,
 ) -> Tuple[LBFEnv, LBFEnvParams]:

@@ -26,7 +26,7 @@
   dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
 </style>
-<link rel="stylesheet" href="comparison.css">
+<link rel="stylesheet" href="comparison.css?v=points1">
 </head>
 <body>
 <h1>LBF simulator</h1>
@@ -37,6 +37,7 @@
     <div id="watching" hidden style="margin-bottom:8px;overflow-wrap:anywhere">
       <strong id="recording"></strong> <button id="resume">Back to current run</button>
     </div>
+    <div id="points" aria-label="Fruit rewards"></div>
     <div id="boards"></div>
     <div class="transport">
       <button id="play" class="primary" disabled>Play</button>
@@ -48,7 +49,7 @@
     <div id="runs"></div>
     <details><summary>About the trial models</summary>
       <p>GRILL and GRILL-M use locally trained NEW5 and NEW6 goal networks, each trained for 65,536 steps with a shared imitation controller. These are experimental weights, not the paper’s checkpoints.</p>
-      <p>Training used two agents and five fruits on an empty 8×8 grid. On larger tasks each agent sees the nearest teammate and up to five fruit slots. The learned models cannot see blocks directly. Oracle A* can plan around them. The first three fruit types have distinct input codes.</p>
+      <p>Training used two agents and five fruits on an empty 8×8 grid. On larger tasks each agent sees the nearest teammate and up to five fruit slots. The learned models cannot see blocks directly. Oracle A* can plan around them. All five types have distinct input codes. The learned policies receive collection feedback without the points table.</p>
     </details>
   </section>
   <aside>
@@ -63,7 +64,7 @@
       <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
       <div class="row"><label for="agents">Number of agents <b id="agents-v">2</b></label><input id="agents" type="range" min="2" max="25" value="2"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
-      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="3"></div>
+      <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="5"></div>
       <div class="row"><label for="obst">Blocks <b id="obst-v">6</b></label><input id="obst" type="range" min="0" max="300" value="6"></div>
       <div class="row"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
       <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
@@ -76,11 +77,11 @@
     <div id="err" role="alert"></div>
   </aside>
 </div>
-<script src="weights.js"></script>
-<script src="trial.js"></script>
-<script src="oracle.js?v=midpoint3"></script>
+<script src="weights.js?v=points1"></script>
+<script src="trial.js?v=points1"></script>
+<script src="oracle.js?v=points1"></script>
 <script src="runs.js?v=compare1"></script>
-<script src="comparison.js"></script>
+<script src="comparison.js?v=points1"></script>
 <script>
 (function () {
   "use strict";

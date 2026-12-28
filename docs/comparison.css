@@ -22,3 +22,7 @@ aside .row input[type=range] {width:108px;accent-color:#16716b}
 #watching {background:#dcefeb;padding:8px;border-radius:6px}
 @media(max-width:1150px){.layout{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:10px;align-items:start}}
 @media(max-width:680px){#boards{grid-template-columns:1fr}#boards canvas{max-width:360px;margin:auto}}
+#points {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px}
+#points span {display:flex;align-items:center;gap:5px;font-size:14px;font-weight:600;color:#184e39;text-transform:capitalize}
+#points img {width:24px;height:24px}
+#points small {color:#475968;margin-left:auto}

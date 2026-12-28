@@ -53,7 +53,7 @@ from src.algos.new_6.new_6 import NEW6, N_GOALS
 from src.environments import make
 from src.environments.lbf.lbf import Action, LBFEnvParams
 
-FRUIT_NAMES = ["apple", "orange", "pear"]  # same order as rendering.py
+FRUIT_NAMES = ["apple", "orange", "pear", "mango", "plum"]  # same order as rendering.py
 OVERLAPS = ["none", "partial", "full"]
 POLICIES = {
     "new_6": "new_6 (trained here)",

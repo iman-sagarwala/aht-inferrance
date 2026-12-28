@@ -7,6 +7,14 @@ share a clock. A board that finishes early stays on its final frame.
 Save full run stores all three trajectories locally. Pre-comparison recordings
 still replay as a single board.
 
+## Fixed rewards
+
+Each collected apple earns 2, orange 4, pear 6, mango 10 and plum 5 points.
+White numbers are required strength, sampled independently of type. Both
+Oracles rank feasible targets by points. The learned networks observe type
+and level, never the lookup table. Replays saved before this change keep
+their original level-based scores.
+
 ## Python and browser parity
 
 Run `python scripts/lbf_sim.py` from the repository root. The local page and
@@ -35,12 +43,12 @@ The repository NEW5 and NEW6 goal actors were trained for 64 iterations of
 a recurrent teammate-action representation. Both use a shared small
 goal-conditioned controller trained by imitation on synthetic relative offsets
 (seed 12, 500 updates). During training the partner pursues the closest fruit.
-Training used two agents, five fruit slots, three types, no preference features,
+Training used two agents, five fruit slots, five types, shared collection rewards, no preference features,
 and an obstacle-free 8x8 grid. The controller sees relative displacement,
 not walls. Evaluation uses the sampled goal with consumed and absent slots
 masked and the modal low-level action. Hidden state is separate per agent.
 For larger boards the learned policies use the nearest teammate and up to
-five nearest remaining fruits. Additional fruit types have zero type bits.
+five nearest remaining fruits. All five types have separate input bits.
 These adaptations and unequal access to obstacle information matter for
 research comparisons. Do not interpret trial scores as a replication.
 
@@ -50,3 +58,4 @@ Run `node tests/lbf_oracle.test.js` and `python tests/compare_simulators.py`.
 The latter requires Node and the repository Python dependencies. It compares
 all agents' actions, positions, fruit consumption and cumulative rewards
 at every timestep across three seeded boards and four policies.
+Run `node tests/lbf_scores.cjs` to check every frame and print mean points for seeds 0-49 on 8x8 boards with two agents, five fruits, six obstacles and a 30-step limit.

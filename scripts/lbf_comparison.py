@@ -7,7 +7,7 @@ import jax.numpy as jnp
 from flax import linen as nn
 from rejax.networks import DiscretePolicy
 from src.algos.models import LSTMEncoder
-from src.environments.lbf.lbf import LBFEnv, LBFEnvState, LBFEnvParams, Action
+from src.environments.lbf.lbf import LBFEnv, LBFEnvState, LBFEnvParams, Action, FRUIT_REWARDS
 
 
 class Random:
@@ -45,7 +45,7 @@ def initial_board(N, nA, nF, nO, T, seed, agentCfg=None, **unused):
         fruit_locs=jnp.array(fruits), fruit_levels=jnp.array(fruit_levels),
         fruit_types=jnp.array(types), fruit_consumed=jnp.zeros(nF,dtype=bool),
         goals_attempted=jnp.zeros((nA,nF),dtype=int),
-        max_available_reward=float(sum(fruit_levels)),
+        max_available_reward=float(sum(FRUIT_REWARDS[t] for t in types)),
         blocks=jnp.array(blocks,dtype=int).reshape(-1,2))
 
 
@@ -75,9 +75,9 @@ def runner(N, nA, nF, T, policy):
         else:
             slots = jnp.tile(jnp.arange(5),(nA,1))
         fruit = jnp.concatenate([state.fruit_locs,state.fruit_levels[:,None],
-                                 jax.nn.one_hot(state.fruit_types,3)],axis=1)
+                                 jax.nn.one_hot(state.fruit_types,5)],axis=1)
         mask = (slots<nF) & ~state.fruit_consumed[slots]
-        fruit_obs = jnp.where(mask[:,:,None],fruit[slots],-1).reshape(nA,30)
+        fruit_obs = jnp.where(mask[:,:,None],fruit[slots],-1).reshape(nA,40)
         mate = jnp.argmin(jnp.abs(pos[:,None]-pos).sum(-1)+1000*jnp.eye(nA),axis=1)
         own = jnp.column_stack((pos,state.agent_levels))
         obs = jnp.concatenate([fruit_obs,own,own[mate]],axis=1)
@@ -137,5 +137,6 @@ def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
                           action_names=[a.name.capitalize() for a in Action]),
                 episode=dict(seed=seed,steps=len(frames)-1,policy=policy,frames=frames,
                              max_reward=float(s.max_available_reward),
+                             fruit_rewards=[FRUIT_REWARDS[t] for t in s.fruit_types.tolist()],
                              **{k:getattr(s,k).tolist() for k in
                                 ("agent_levels","blocks","fruit_locs","fruit_levels","fruit_types")}))

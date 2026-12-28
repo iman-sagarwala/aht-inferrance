@@ -77,9 +77,9 @@ if __name__ == "__main__":
     weights = {"controller": export(bc)}
     for name, cls in [("grill", Grill), ("grillm", GrillM)]:
         print("Training", name, flush=True)
-        env = TrialEnv(8, 2, 5, 3, 4, include_agent_features=False)
+        env = TrialEnv(8, 2, 5, 5, 4, include_agent_features=False)
         kwargs = dict(action_space_n=6, encoder_output_size=10) if cls == GrillM else {}
-        algo = cls.create(env=env, env_params=LBFEnvParams(move_penalty=0.,load_penalty=0.),
+        algo = cls.create(env=env, env_params=LBFEnvParams(move_penalty=0., load_penalty=0., team_reward=True),
                           num_envs=16, num_steps=64, num_epochs=3, num_minibatches=4,
                           total_timesteps=iterations*1024, eval_freq=iterations*1024,
                           max_grad_norm=0.5, learning_rate=0.001, gamma=0.99,
@@ -96,4 +96,4 @@ if __name__ == "__main__":
             weights["encoder"] = export(ts.encoder_ts.params)
         print(jax.tree_util.tree_map(lambda v: v.shape, ts.goal_actor_ts.params))
     Path("docs/weights.js").write_text("const LBFWeights = " + json.dumps(
-        weights, separators=(",",":"), allow_nan=False) + ";\n")
+        weights, separators=(",",":"), allow_nan=False) + ";\n", newline="\n")

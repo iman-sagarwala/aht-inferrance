@@ -34,18 +34,22 @@ function comparisonPlayer(icons) {
     c.stroke();
     c.fillStyle=colour||$("blockc").value;
     for(const [y,x] of ep.blocks||[]) c.fillRect(x*100+4,y*100+4,92,92);
-    function piece([y,x],image,level,agent) {
+    function piece([y,x],image,level,agent,points) {
       const l=x*100,t=y*100;
       c.drawImage(image,l+4,t+4,92,92);
       c.textBaseline="middle"; c.textAlign="center"; c.font="bold 32px sans-serif";
       c.beginPath(); c.arc(l+76,t+75,22,0,2*Math.PI); c.fillStyle="white"; c.fill();
       c.fillStyle="#122b36"; c.fillText(level,l+76,t+77);
+      if(points!==undefined){
+        c.fillStyle="#184e39"; c.fillRect(l+1,t+1,48,29);
+        c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText("+"+points,l+25,t+16);
+      }
       if(agent!==undefined){
         c.fillStyle="#075e60"; c.fillRect(l+1,t+1,36,28);
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText(agent,l+19,t+16);
       }
     }
-    ep.fruit_locs.forEach((p,i)=>{if(!frame.consumed[i]) piece(p,icons[meta.fruit_names[ep.fruit_types[i]]],ep.fruit_levels[i]);});
+    ep.fruit_locs.forEach((p,i)=>{if(!frame.consumed[i]) piece(p,icons[meta.fruit_names[ep.fruit_types[i]]],ep.fruit_levels[i],undefined,ep.fruit_rewards?.[i]);});
     frame.locs.forEach((p,i)=>piece(p,icons.agent,ep.agent_levels[i],i));
     panel.querySelector("strong").textContent=policyLabels[ep.policy]||ep.policy;
     panel.querySelector("header span").textContent="Reward "+frame.ret+" / "+ep.max_reward;
@@ -56,7 +60,9 @@ function comparisonPlayer(icons) {
       if (d.target<0) return "Agent "+i+" · "+action+(ep.policy.startsWith("grill")?" · idle":" · no target");
       let extra="";
       if(d.ability!==undefined) extra=" · ability "+d.ability+(ep.policy==="oracle"?" · A* ":" · midpoint ")+d.distance;
-      return "Agent "+i+" · "+action+" → ["+ep.fruit_locs[d.target].join(", ")+"] · level "+d.value+extra;
+      const t=d.target, points=ep.fruit_rewards?.[t] ?? ep.fruit_levels[t];
+      return "Agent "+i+" · "+action+" → "+meta.fruit_names[ep.fruit_types[t]]+
+        " ["+ep.fruit_locs[t].join(", ")+"] · +"+points+" pts · needs "+ep.fruit_levels[t]+extra;
     }).join("\n") : "Episode complete";
   }
 
@@ -82,6 +88,19 @@ function comparisonPlayer(icons) {
     stop();
     recording=replay; colour=replay?data.colour:null;
     meta=data.meta; episodes=[data.episode,...(data.comparisons||[])];
+    const legend=$("points");
+    legend.replaceChildren();
+    if(data.episode.fruit_rewards){
+      meta.fruit_names.forEach((name,i)=>{
+        const item=document.createElement("span"), icon=icons[name].cloneNode();
+        icon.alt="";
+        item.append(icon,name+" +"+LBF.rewards[i]);
+        legend.append(item);
+      });
+      const help=document.createElement("small");
+      help.textContent="Green = points · White = strength";
+      legend.append(help);
+    } else legend.textContent="Legacy recording · points equal fruit level";
     end=Math.max(...episodes.map(ep=>ep.steps));
     $("watching").hidden=!replay;
     $("recording").textContent=replay?"Replay · "+title+" · "+policyLabels[data.episode.policy]+" · seed "+data.episode.seed:"";

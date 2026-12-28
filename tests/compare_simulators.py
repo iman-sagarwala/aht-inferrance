@@ -8,7 +8,7 @@ const fs=require('fs');
 const code=['weights','trial','oracle'].map(n=>fs.readFileSync('docs/'+n+'.js','utf8')).join('\\n');
 eval(code+';console.log(JSON.stringify(LBF.makeEpisode('+process.argv[1]+').episode))');
 """
-for config in (dict(N=8,nA=2,nF=5,T=3,nO=6,steps=30,seed=0),
+for config in (dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
                dict(N=7,nA=4,nF=7,T=4,nO=3,steps=12,seed=47,agentCfg=[dict(level=i) for i in (1,2,3,3)]),
                dict(N=5,nA=3,nF=2,T=2,nO=0,steps=12,seed=8)):
     query={field:[str(config[k])] for field,k in
@@ -25,7 +25,7 @@ for config in (dict(N=8,nA=2,nF=5,T=3,nO=6,steps=30,seed=0),
         q=dict(config,policy=policy)
         print("Comparing",q)
         js_ep=json.loads(subprocess.check_output(["node","-e",js,json.dumps(q)]))
-        for key in ("agent_levels","fruit_locs","fruit_types","fruit_levels","blocks","steps"):
+        for key in ("agent_levels","fruit_locs","fruit_types","fruit_levels","fruit_rewards","max_reward","blocks","steps"):
             assert js_ep[key]==py[key],(key,js_ep[key],py[key])
         for i,frame in enumerate(py["frames"]):
             for k in ("locs","consumed","ret"):
@@ -41,7 +41,7 @@ _, orchard = initial_board(8, 2, 2, 4, 3, 0)
 orchard = orchard.replace(
     agent_locs=jnp.array([[4,6],[5,5]]), agent_levels=jnp.array([2,1]),
     blocks=jnp.array([[3,1],[4,2],[5,3],[7,5]]),
-    fruit_locs=jnp.array([[4,3],[6,1]]), fruit_levels=jnp.array([3,3]))
+    fruit_types=jnp.array([1,1]), fruit_locs=jnp.array([[4,3],[6,1]]), fruit_levels=jnp.array([3,3]))
 tick = runner(8,2,2,3,"oracle")
 params = LBFEnvParams(team_reward=True,move_penalty=0.,load_penalty=0.)
 collected = []
@@ -51,5 +51,17 @@ for t in range(1,21):
         collected.append((t,int(reward)))
     if done:
         break
-assert collected == [(8,3),(17,3)], collected
+assert collected == [(8,4),(17,4)], collected
 print("PASS midpoint orchard",collected)
+
+from src.environments.lbf.lbf import make
+env, defaults = make()
+assert env.n_fruit_types == 5
+for fruit,points in enumerate((2,4,6,10,5)):
+    for level in (1,6):
+        assert int(env.compute_reward(0,fruit,level)) == points
+import jax
+obs, initial = env.reset_env(jax.random.PRNGKey(7),defaults)
+assert obs.shape == env.observation_space(defaults).shape
+assert int(initial.max_available_reward)==sum((2,4,6,10,5)[t] for t in initial.fruit_types.tolist())
+print("PASS five-type default environment")
