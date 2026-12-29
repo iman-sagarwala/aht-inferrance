@@ -486,7 +486,7 @@ class LBFEnv(Environment):
         min_obs = -1.0 * jnp.ones((obs_len,), dtype=jnp.float32)
 
         max_loc = self.grid_size - 1
-        max_fruit_level = self.n_fruits * self.max_player_level
+        max_fruit_level = 2 + self.max_player_level
         max_fruit_chunk = jnp.array(
             [max_loc, max_loc, max_fruit_level, *jnp.ones(self.n_fruit_types)]
         )
