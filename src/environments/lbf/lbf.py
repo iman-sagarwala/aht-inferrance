@@ -13,7 +13,7 @@ from ..environment import EnvState, EnvParams, Environment
 
 
 # Type IDs match the simulator icon order. Levels only set the loading threshold.
-FRUIT_REWARDS = (2, 3, 4, 6, 8)  # apple, orange, pear, mango, plum
+FRUIT_REWARDS = (1, 2, 3, 4, 6)  # apple, orange, pear, mango, plum
 
 
 def fruit_rewards(types):
