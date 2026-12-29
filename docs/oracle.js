@@ -2,7 +2,7 @@
 
 // Shared by the simulator and the setup preview. Coordinates are [row, column].
 const LBF = (() => {
-  const rewards = [2,4,6,10,5]; // apple, orange, pear, mango, plum
+  const rewards = [2,3,4,6,8]; // apple, orange, pear, mango, plum
   const moves = [[0,0], [-1,0], [1,0], [0,-1], [0,1], [0,0]];
   const actions = ["None", "North", "South", "West", "East", "Load"];
   const manhattan = (a,b) => Math.abs(a[0]-b[0]) + Math.abs(a[1]-b[1]);
