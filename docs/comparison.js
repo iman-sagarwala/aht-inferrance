@@ -1,11 +1,12 @@
 "use strict";
-const policyLabels = {grill:"GRILL", grillm:"GRILL-M", grillm_astar:"GRILL-M + A*", oracle:"Oracle A*", baseline:"Original Oracle"};
+const policyLabels = {forager:"Forager", grill:"GRILL", grillm:"GRILL-M", grillm_astar:"GRILL-M + A*", oracle:"Oracle A*", baseline:"Original Oracle"};
 
 function comparisonPlayer(icons) {
   const $ = id => document.getElementById(id);
   let f=0, liveFrame=0, end=0, timer=null, recording=false, episodes=[], meta, colour;
   const boardHost=$("boards");
-  const panels=Array.from({length:4},(_,i)=>{
+  // Keep a sixth slot for recordings made before GRILL-M + A* was retired.
+  const panels=Array.from({length:6},(_,i)=>{
     const panel=document.createElement("article");
     panel.innerHTML=`<header><strong></strong><span></span></header>
       <canvas></canvas><div class="totals"></div><div class="choices"></div>`;
@@ -51,6 +52,19 @@ function comparisonPlayer(icons) {
         c.fillStyle=localVision?tint(agent):"#075e60"; c.fillRect(l+1,t+1,36,28);
     */
 
+    const sightColor=i=>["#075da8","#ad3d12","#713db2","#007561"][i] ?? ("hsl("+((i*137.5)%360)+",75%,34%)");
+    if(ep.policy==="forager"){
+      c.save();
+      const radius=ep.radius??5; // Older Forager recordings used five cells.
+      const width=(2*radius+1)*100;
+      frame.locs.forEach(([y,x],i)=>{
+        c.fillStyle=sightColor(i);
+        c.globalAlpha=0.09;
+        c.fillRect((x-radius)*100,(y-radius)*100,width,width);
+      });
+      c.globalAlpha=1;
+      c.restore();
+    }
     c.strokeStyle="#ced7dc"; c.lineWidth=2;
     c.beginPath();
     for(let i=0;i<=n;i++){
@@ -60,6 +74,19 @@ function comparisonPlayer(icons) {
     c.stroke();
     c.fillStyle=colour||$("blockc").value;
     for(const [y,x] of ep.blocks||[]) c.fillRect(x*100+4,y*100+4,92,92);
+    // Trace the visible cells above the grid, including the clipped board edges.
+    if(ep.policy==="forager"){
+      const r=ep.radius??5;
+      c.save();
+      c.lineWidth=8;
+      frame.locs.forEach(([y,x],i)=>{
+        const left=Math.max(0,x-r), top=Math.max(0,y-r);
+        c.strokeStyle=sightColor(i);
+        c.strokeRect(left*100,top*100,(Math.min(n,x+r+1)-left)*100,
+                     (Math.min(n,y+r+1)-top)*100);
+      });
+      c.restore();
+    }
     function piece([y,x],image,level,agent,points) {
       const l=x*100,t=y*100;
       c.drawImage(image,l+4,t+4,92,92);
@@ -71,18 +98,51 @@ function comparisonPlayer(icons) {
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText("+"+points,l+25,t+16);
       }
       if(agent!==undefined){
-        c.fillStyle="#075e60"; c.fillRect(l+1,t+1,36,28);
+        c.fillStyle=ep.policy==="forager"?sightColor(agent):"#075e60";
+        c.fillRect(l+1,t+1,36,28);
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText(agent,l+19,t+16);
       }
     }
     ep.fruit_locs.forEach((p,i)=>{if(!frame.consumed[i]) piece(p,icons[meta.fruit_names[ep.fruit_types[i]]],ep.fruit_levels[i],undefined,ep.fruit_rewards?.[i]);});
     frame.locs.forEach((p,i)=>piece(p,icons.agent,ep.agent_levels[i],i));
+    if(ep.policy==="forager"){
+      // Use recorded displacement so collisions and replay scrubbing stay accurate.
+      const next=ep.frames[f+1];
+      if(next) frame.locs.forEach(([y,x],i)=>{
+        const [ny,nx]=next.locs[i];
+        c.save();
+        c.translate(x*100+54,y*100+23);
+        c.beginPath();
+        if(nx!==x || ny!==y){
+          c.rotate(Math.atan2(ny-y,nx-x));
+          c.moveTo(20,0); c.lineTo(0,-17); c.lineTo(0,-7);
+          c.lineTo(-16,-7); c.lineTo(-16,7); c.lineTo(0,7); c.lineTo(0,17);
+          c.closePath();
+        } else {
+          c.arc(0,0,8,0,2*Math.PI);
+        }
+        c.lineJoin="round";
+        c.lineWidth=5; c.strokeStyle="#102333"; c.stroke();
+        c.fillStyle="#ffdc36"; c.fill();
+        c.restore();
+      });
+    }
     panel.querySelector("strong").textContent=policyLabels[ep.policy]||ep.policy;
+    if(ep.policy==="forager"){
+      const r=ep.radius??5, span=2*r+1;
+      panel.querySelector("strong").textContent+=" · Radius "+r+" ("+span+"×"+span+")";
+    }
     panel.querySelector("header span").textContent="Reward "+frame.ret+" / "+ep.max_reward;
     panel.querySelector(".totals").textContent=frame.consumed.filter(Boolean).length+" of "+meta.n_fruits+
-      " collected · "+(f>=ep.steps?"Finished at step "+ep.steps:"Step "+f);
+      " collected · "+(f>=ep.steps?"Finished at step "+ep.steps:"Step "+f)+
+      (ep.policy==="forager" && f<ep.steps?" ? Arrow = next move ? Dot = stationary":"");
     panel.querySelector(".choices").textContent=frame.decisions ? frame.decisions.map((d,i)=>{
       const action=meta.action_names[d.action];
+      if(d.known){
+        const history=d.known.map(([t,v,n])=>meta.fruit_names[t]+" +"+v+" ("+n+")").join(", ");
+        const target=d.target<0?"":" → "+meta.fruit_names[ep.fruit_types[d.target]]+" ["+ep.fruit_locs[d.target].join(", ")+"]";
+        return "Agent "+i+" · "+action+target+" · "+d.mode+"\nLearned: "+(history||"nothing yet");
+      }
       if (d.target<0) return "Agent "+i+" · "+action+(ep.policy.startsWith("grill")?" · idle":" · no target");
       let extra=d.pathSteps===undefined?"":d.pathSteps===null?" ? blocked":" ? A* "+d.pathSteps+" steps";
       if(d.ability!==undefined) extra=" · ability "+d.ability+(ep.policy==="oracle"?" · A* ":" · midpoint ")+d.distance;
@@ -139,7 +199,8 @@ function comparisonPlayer(icons) {
   $("resume").onclick=library.resume;
   function load(cfg) {
     const data=LBF.makeEpisode(cfg);
-    data.comparisons=["grillm","oracle","grillm_astar"].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
+    const other=cfg.policy==="baseline"?"grill":"baseline";
+    data.comparisons=["grillm","oracle","forager",other].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
     library.live(data,()=>liveFrame);
     show(data,0,false);
   }

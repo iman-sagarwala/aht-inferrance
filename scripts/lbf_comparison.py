@@ -1,5 +1,6 @@
 """Seed-compatible LBF comparison runner, using the real JAX environment transition."""
 from functools import lru_cache
+from lbf_forager import Forager, distance
 from pathlib import Path
 import json
 import jax
@@ -59,6 +60,9 @@ def weights():
 @lru_cache(maxsize=12)
 def runner(N, nA, nF, T, policy):
     env = LBFEnv(N,nA,nF,T,9,include_agent_features=False)
+    if policy == "forager":
+        return jax.jit(lambda state, actions, params:
+                       env.step_env(jax.random.PRNGKey(0), state, actions, params)[1:4])
     actor = DiscretePolicy(6,(64,64),nn.swish)
     low = DiscretePolicy(6,(32,32),nn.swish)
     encoder = LSTMEncoder(output_size=10)
@@ -81,21 +85,15 @@ def runner(N, nA, nF, T, policy):
         mate = jnp.argmin(jnp.abs(pos[:,None]-pos).sum(-1)+1000*jnp.eye(nA),axis=1)
         own = jnp.column_stack((pos,state.agent_levels))
         obs = jnp.concatenate([fruit_obs,own,own[mate]],axis=1)
-        model = "grillm" if policy=="grillm_astar" else policy
-        if model=="grillm":
+        if policy=="grillm":
             x = jnp.concatenate([obs,jax.nn.one_hot(prev,6)],axis=1)
             (c,h),z = encoder.apply(w["encoder"],(c,h),(x[:,None],jnp.zeros((nA,1),bool)))
             obs = jnp.concatenate([obs,z[:,0]],axis=1)
-        dist = actor.apply(w[model],obs,method="_action_dist")
+        dist = actor.apply(w[policy],obs,method="_action_dist")
         logits = dist.logits.at[:,:5].set(jnp.where(mask,dist.logits[:,:5],-jnp.inf))
         probs = jax.nn.softmax(logits)
         goal = jnp.minimum((jnp.cumsum(probs,axis=1)<=draws[:,None]).sum(-1),5)
         target = slots[ids,jnp.minimum(goal,4)]
-        if policy=="grillm_astar":
-            routes = jax.vmap(lambda start, fruit: env._astar_to_fruit(
-                start, fruit, state)[1])(pos, state.fruit_locs[target])
-            actions = jnp.where(goal==5, Action.NONE.value, routes)
-            return actions,(h,c,actions)
         delta = state.fruit_locs[target]-pos
         x = jnp.concatenate([jnp.sign(delta),jnp.abs(delta)/8.,
                              (jnp.abs(delta).sum(-1,keepdims=True)==1)],axis=1)
@@ -103,7 +101,7 @@ def runner(N, nA, nF, T, policy):
         actions = jnp.where(goal==5,0,moves)
         return actions,(h,c,actions)
 
-    if policy in ("grill","grillm","grillm_astar"):
+    if policy in ("grill","grillm"):
         weights()  # load concrete arrays before tracing
 
     @jax.jit
@@ -121,7 +119,7 @@ def runner(N, nA, nF, T, policy):
 
 
 def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
-    if policy not in ("grill","grillm","oracle","baseline","grillm_astar"):
+    if policy not in ("grill","grillm","oracle","baseline","forager"):
         raise ValueError("Unknown comparison policy")
     rng,s = initial_board(N,nA,nF,nO,T,seed,agentCfg)
     tick = runner(N,nA,nF,T,policy)
@@ -131,9 +129,28 @@ def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
     def snap():
         return dict(locs=s.agent_locs.tolist(),consumed=s.fruit_consumed.tolist(),ret=total)
     frames = [snap()]
+    if policy == "forager":
+        bots = [Forager(i) for i in range(nA)]
+        fruits = list(map(tuple, s.fruit_locs.tolist()))
+        blocks = list(map(tuple, s.blocks.tolist()))
+        levels, types, needs = s.agent_levels.tolist(), s.fruit_types.tolist(), s.fruit_levels.tolist()
     for _ in range(steps):
         draws = jnp.asarray([rng(2**32)/2**32 for _ in range(nA)])
-        s,memory,actions,reward,done = tick(s,memory,draws,params)
+        if policy == "forager":
+            locs = list(map(tuple, frames[-1]["locs"]))
+            before = frames[-1]["consumed"]
+            choices = [bot.decide(N, locs, levels, blocks, fruits, types, needs, before)
+                       for bot in bots]
+            frames[-1]["decisions"] = choices
+            actions = jnp.array([d["action"] for d in choices])
+            s, reward, done = tick(s, actions, params)
+            for i, collected in enumerate(s.fruit_consumed.tolist()):
+                if collected and not before[i]:
+                    for bot, p, d in zip(bots, locs, choices):
+                        if d["action"] == 5 and distance(p, fruits[i]) == 1:
+                            bot.observe(types[i], FRUIT_REWARDS[types[i]])
+        else:
+            s,memory,actions,reward,done = tick(s,memory,draws,params)
         total += int(reward)
         frames.append(dict(snap(),action=int(actions[0]),mate_action=int(actions[1]),
                            actions=actions.tolist()))
@@ -141,7 +158,8 @@ def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
             break
     return dict(meta=dict(grid_size=N,n_fruits=nF,fruit_names=["apple","orange","pear","mango","plum"][:T],
                           action_names=[a.name.capitalize() for a in Action]),
-                episode=dict(seed=seed,steps=len(frames)-1,policy=policy,frames=frames,
+                episode=dict(**({"radius": Forager.radius} if policy == "forager" else {}),
+                             seed=seed,steps=len(frames)-1,policy=policy,frames=frames,
                              max_reward=float(s.max_available_reward),
                              fruit_rewards=[FRUIT_REWARDS[t] for t in s.fruit_types.tolist()],
                              **{k:getattr(s,k).tolist() for k in

@@ -231,15 +231,74 @@ const LBF = (() => {
     });
   }
 
+  // Private, episode-local observations. Only the collection callback sees payouts.
+  const forageRadius=3;
+  function forage(s,a) {
+    const pos=s.locs[a], radius=forageRadius;
+    const sees=([y,x])=>Math.max(Math.abs(y-pos[0]),Math.abs(x-pos[1]))<=radius;
+    const m=s.memory[a] ||= {heading:[4,2,3,1][a%4],stats:{},visits:{},wait:0,last:-1};
+    const here=id(pos,s.N);
+    m.visits[here]=(m.visits[here]||0)+1;
+    const blocked=new Set([...s.blocks,...s.locs].filter(sees).map(p=>id(p,s.N)));
+    // Bound paths to observed cells, even if a shorter detour exists outside.
+    for(let i=-radius;i<=radius;i++) for(const sign of [-1,1]){
+      const j=sign*(radius+1);
+      for(const p of [[pos[0]+i,pos[1]+j],[pos[0]+j,pos[1]+i]])
+        if(p.every(v=>v>=0 && v<s.N)) blocked.add(id(p,s.N));
+    }
+    const ability=s.locs.reduce((sum,p,i)=>sum+(sees(p)?s.levels[i]:0),0);
+    const visible=[];
+    s.fLocs.forEach((p,i)=>{
+      if(!s.consumed[i] && sees(p)){visible.push(i);blocked.add(id(p,s.N));}
+    });
+    const candidates=[];
+    for(const i of visible){
+      if(s.fLevels[i]>ability || (m.last===i && m.wait>=5)) continue;
+      const path=route(s.N,pos,s.fLocs[i],blocked);
+      if(Number.isFinite(path.distance)) candidates.push({target:i,...path});
+    }
+    const known=Object.entries(m.stats).map(([type,[sum,n]])=>[+type,sum/n,n]);
+    const means=new Map(known.map(([t,v])=>[t,v]));
+    const familiar=new Set(candidates.map(d=>s.fTypes[d.target]).filter(t=>means.has(t)));
+    const learned=familiar.size>=2;
+    const prior=known.reduce((sum,[,v])=>sum+v,0)/(known.length||1);
+    const score=d=>(means.get(s.fTypes[d.target])??prior)/(1+d.distance);
+    candidates.sort((x,y)=>(learned?score(y)-score(x):0)||x.distance-y.distance||x.target-y.target);
+    const choice=candidates[0], mode=learned?"points/step":"nearest";
+    if(choice?.action===5 && !m.turning){
+      m.wait=choice.target===m.last?m.wait+1:1;
+      m.last=choice.target;
+      return {...choice,known,mode};
+    }
+    m.wait=0; m.last=-1;
+    // A goal can set the initial heading or break a turn tie, never interrupt a run.
+    if(!m.started && choice && choice.action!==5) m.heading=choice.action;
+    m.started=true;
+    const order=[1,4,2,3], k=order.indexOf(m.heading);
+    const options=[];
+    for(const turn of [0,1,3]){
+      const action=order[(k+turn)%4], delta=moves[action];
+      const p=pos.map((v,i)=>v+delta[i]), cell=id(p,s.N);
+      if(p.some(v=>v<0||v>=s.N)||blocked.has(cell)) continue;
+      options.push({action,visits:m.visits[cell]||0});
+      if(turn===0) break;
+    }
+    const preferred=options.find(o=>o.action===choice?.action);
+    const action=preferred?.action || options.sort((x,y)=>x.visits-y.visits)[0]?.action || 0;
+    m.turning=!action;
+    // In a dead end, turn in place first. Never reverse in one tick.
+    m.heading=action || order[(k+1)%4];
+    if(preferred) return {...choice,known,mode};
+    return {target:-1,action,known,mode:action?(choice?"straight run":"exploring"):"turn in place"};
+  }
+
   function step(s, random = () => 0) {
     const {N,locs,blocks,levels,fLocs,fLevels,consumed} = s;
     const blocked = new Set([...blocks,...locs].map(p => id(p,N)));
     fLocs.forEach((p,i) => { if (!consumed[i]) blocked.add(id(p,N)); });
     // All agents see the same pre-move state.
     const decisions = s.policy==="baseline" ? baseline(s,blocked,random)
-      : s.policy==="grillm_astar"
-        ? locs.map((pos,a)=>TrialPolicy.decide(s,a,random,
-            i=>route(N,pos,fLocs[i],blocked)))
+      : s.policy==="forager" ? locs.map((_,a)=>forage(s,a))
       : s.policy==="grill" || s.policy==="grillm"
         ? locs.map((_,a)=>TrialPolicy.decide(s,a,random)) : teamOracle(s,blocked);
     const next = locs.map((p,a) => {
@@ -254,7 +313,14 @@ const LBF = (() => {
       const strength = locs.reduce((sum,p,a) =>
         sum + (decisions[a].action===5 && manhattan(p,fLocs[i])===1 ? levels[a] : 0), 0);
       if (strength < fLevels[i]) return false;
-      reward += rewards[s.fTypes[i]];
+      const type=s.fTypes[i], points=rewards[type];
+      reward += points;
+      if(s.policy==="forager") locs.forEach((p,a)=>{
+        if(decisions[a].action!==5 || manhattan(p,fLocs[i])!==1) return;
+        const stats=s.memory[a].stats[type] ||= [0,0];
+        stats[0]+=points;
+        stats[1]++;
+      });
       return true;
     });
     return {locs:next, consumed:collected, decisions, reward};
@@ -296,7 +362,7 @@ const LBF = (() => {
     }
     return {
       meta:{grid_size:N,n_fruits:nF,fruit_names:["apple","orange","pear","mango","plum"].slice(0,T),action_names:actions},
-      episode:{seed,policy,steps:frames.length-1,fruit_rewards,max_reward:fruit_rewards.reduce((s,v)=>s+v,0),
+      episode:{seed,policy,...(policy==="forager"?{radius:forageRadius}:{}),steps:frames.length-1,fruit_rewards,max_reward:fruit_rewards.reduce((s,v)=>s+v,0),
         agent_levels:levels,blocks,fruit_locs:fLocs,fruit_types:fTypes,fruit_levels:fLevels,frames}
     };
   }

@@ -18,8 +18,7 @@ for config in (dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
         query["levels"]=[",".join(str(a["level"]) for a in config["agentCfg"])]
     data=simulate(query,compare=True)
     runs=[data["episode"],*data["comparisons"]]
-    assert [ep["policy"] for ep in runs]==["grill","grillm","oracle","grillm_astar"]
-    runs.append(simulate(dict(query,policy=["baseline"]))["episode"])
+    assert [ep["policy"] for ep in runs]==["grill","grillm","oracle","forager","baseline"]
     for py in runs:
         policy=py["policy"]
         q=dict(config,policy=policy)
@@ -30,6 +29,8 @@ for config in (dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
         for i,frame in enumerate(py["frames"]):
             for k in ("locs","consumed","ret"):
                 assert frame[k]==js_ep["frames"][i][k],(i,k,frame,js_ep["frames"][i])
+            if policy == "forager" and "decisions" in frame:
+                assert frame["decisions"] == js_ep["frames"][i]["decisions"]
             if i:
                 actions=[d["action"] for d in js_ep["frames"][i-1]["decisions"]]
                 assert frame["actions"]==actions,(i,frame["actions"],actions)

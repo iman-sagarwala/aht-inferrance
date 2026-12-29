@@ -26,11 +26,11 @@
   dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
 </style>
-<link rel="stylesheet" href="comparison.css?v=own1">
+<link rel="stylesheet" href="comparison.css?v=five2">
 </head>
 <body>
 <h1>LBF simulator</h1>
-<p class="intro">One starting board, four independent episodes. Play or step through all four together.
+<p class="intro">One starting board, five policies. Every robot on a board runs that board’s policy.
  <a href="setup.html">Set agent levels</a></p>
 <div class="layout">
   <section>
@@ -64,12 +64,12 @@
       <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. Oracle A* circles mark 5 cells from each robot. Matching shading includes visible diagonal corners.</div>
       -->
 
-      <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. Board 3 assumes full team strength and breaks ties by obstacle-aware distance from the team midpoint. Board 4 uses the same GRILL-M goal model as board 2 and follows A* paths to the selected fruit.</div>
-      <div class="row"><label for="grid">Grid size <b id="grid-v">8</b></label><input id="grid" type="range" min="3" max="50" value="8"></div>
-      <div class="row"><label for="agents">Number of agents <b id="agents-v">2</b></label><input id="agents" type="range" min="2" max="25" value="2"></div>
-      <div class="row"><label for="fruits">Fruits <b id="fruits-v">5</b></label><input id="fruits" type="range" min="1" max="100" value="5"></div>
+      <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. Board 3 assumes full team strength and breaks ties by obstacle-aware distance from the team midpoint. On board 4, each Forager learns independently from its own collections. Boards 1 and 5 swap when you change the first policy. Each sight outline matches its robot’s ID color.</div>
+      <div class="row"><label for="grid">Grid size <b id="grid-v">20</b></label><input id="grid" type="range" min="3" max="50" value="20"></div>
+      <div class="row"><label for="agents">Number of agents <b id="agents-v">4</b></label><input id="agents" type="range" min="2" max="25" value="4"></div>
+      <div class="row"><label for="fruits">Fruits <b id="fruits-v">30</b></label><input id="fruits" type="range" min="1" max="100" value="30"></div>
       <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="5"></div>
-      <div class="row"><label for="obst">Blocks <b id="obst-v">6</b></label><input id="obst" type="range" min="0" max="300" value="6"></div>
+      <div class="row"><label for="obst">Blocks <b id="obst-v">25</b></label><input id="obst" type="range" min="0" max="300" value="25"></div>
       <div class="row"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
       <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
       <div class="row"><label for="seed">Seed</label><input id="seed" type="number" min="0" value="0"></div>
@@ -77,15 +77,16 @@
     <div style="display:flex;gap:8px;align-items:center">
       <button id="run" class="primary">Run</button>
       <button id="reseed">New seed</button>
+      <button id="forage-demo">Forager demo ? step 56</button>
     </div>
     <div id="err" role="alert"></div>
   </aside>
 </div>
 <script src="weights.js?v=points1"></script>
-<script src="trial.js?v=own1"></script>
-<script src="oracle.js?v=own1"></script>
-<script src="runs.js?v=own1"></script>
-<script src="comparison.js?v=own1"></script>
+<script src="trial.js?v=five2"></script>
+<script src="oracle.js?v=five2"></script>
+<script src="runs.js?v=five2"></script>
+<script src="comparison.js?v=five2"></script>
 <script>
 (function () {
   "use strict";
@@ -106,6 +107,16 @@
     } catch (e) { $("err").textContent = e.message; }
   }
 
+  $("forage-demo").onclick=()=>{
+    const preset={grid:10,agents:2,fruits:14,types:3,obst:3,steps:60,seed:0};
+    for(const [key,value] of Object.entries(preset)){
+      $(key).value=value;
+      if($(key+"-v")) $(key+"-v").textContent=value;
+    }
+    run();
+    player.go(56);
+    $("board-3").scrollIntoView({block:"center"});
+  };
   $("policy").addEventListener("change", run);
   $("run").addEventListener("click", run);
   $("blockc").addEventListener("input", draw);

@@ -2,7 +2,7 @@
 
     python scripts/lbf_sim.py          # then open http://localhost:8765
 
-The browser runs the three-board comparison. /api/episode runs Python LBF.
+The browser runs the five-board comparison. /api/episode runs Python LBF.
 """
 
 import argparse
@@ -29,8 +29,8 @@ def simulate(q, compare=False):
             raise ValueError(f"{name} must be between {lo} and {hi}")
         return v
 
-    cfg = dict(N=num("grid",3,50,8), nA=num("agents",2,25,2),
-               nF=num("fruits",1,100,5), nO=num("obst",0,300,6),
+    cfg = dict(N=num("grid",3,50,20), nA=num("agents",2,25,4),
+               nF=num("fruits",1,100,30), nO=num("obst",0,300,25),
                T=num("types",1,5,5), steps=num("steps",5,300,30),
                seed=num("seed",0,10**9,0))
     if cfg["nA"] + cfg["nF"] + cfg["nO"] > cfg["N"]**2:
@@ -43,7 +43,8 @@ def simulate(q, compare=False):
     policy = q.get("policy", ["grill"])[0]
     result = episode(**cfg, policy=policy)
     if compare:
-        result["comparisons"] = [episode(**cfg,policy=p)["episode"] for p in ("grillm","oracle","grillm_astar")]
+        order = ("grillm", "oracle", "forager", "baseline", "grill")
+        result["comparisons"] = [episode(**cfg, policy=p)["episode"] for p in order if p != policy]
     return result
 
 

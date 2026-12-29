@@ -3,19 +3,20 @@ const fs = require("node:fs");
 const code = ["weights", "trial", "oracle"]
   .map(name => fs.readFileSync("docs/" + name + ".js", "utf8")).join("\n");
 const sim = eval(code + ";LBF");
-const totals = {grill: 0, grillm: 0, grillm_astar: 0, baseline: 0, oracle: 0};
+const totals = {grill: 0, grillm: 0, forager: 0, baseline: 0, oracle: 0};
 const seeds = 50;
+const boardConfig = process.argv.includes("--small")
+  ? {N:8, nA:2, nF:5, nO:6}
+  : {N:20, nA:4, nF:30, nO:25};
+const stats = Object.fromEntries(Object.keys(totals).map(policy =>
+  [policy, {fruits:0, clears:0, loaders:Array(boardConfig.nA).fill(0), joint:0, learnedRuns:0}]));
 for (let seed = 0; seed < seeds; seed++) {
-  let board, initialGoals;
+  let board;
   for (const policy of Object.keys(totals)) {
-    const {frames, steps, policy: selected, ...init} = sim.makeEpisode({
-      N: 8, nA: 2, nF: 5, T: 5, nO: 6, steps: 30, seed, policy
+    const {frames, steps, policy: selected, radius, ...init} = sim.makeEpisode({
+      ...boardConfig, T: 5, steps: 30, seed, policy
     }).episode;
-    assert.equal(selected, policy);
-    // Same observation, memory and random draw must yield the same goal.
-    const goals = frames[0].decisions.map(d=>d.target);
-    if (policy==="grillm") initialGoals=goals;
-    if (policy==="grillm_astar") assert.deepEqual(goals,initialGoals);
+    assert.equal(selected, policy); if (policy==="forager") assert.equal(radius,3);
     const scenario = [init, frames[0].locs];
     board ??= scenario;
     assert.deepEqual(board, scenario);
@@ -24,18 +25,35 @@ for (let seed = 0; seed < seeds; seed++) {
         sum + (frame.consumed[i] ? [2, 4, 6, 10, 5][type] : 0), 0);
       assert.equal(frame.ret, points);
     }
+    const row = stats[policy];
+    if (frames.at(-1).consumed.every(Boolean)) row.clears++;
+    if (policy==="forager") {
+      for (const f of frames.slice(0,-1)) {
+        assert.equal(f.decisions.length,boardConfig.nA);
+        assert.ok(f.decisions.every(d=>Array.isArray(d.known) && d.mode));
+      }
+      if (frames.some(f=>f.decisions?.some(d=>d.mode==="points/step"))) row.learnedRuns++;
+    }
+    for (let t=1; t<frames.length; t++) {
+      const prev = frames[t-1];
+      frames[t].consumed.forEach((done,i)=>{
+        if (!done || prev.consumed[i]) return;
+        row.fruits++;
+        const [y,x] = init.fruit_locs[i];
+        let loaders=0;
+        prev.locs.forEach(([r,c],a)=>{
+          if (prev.decisions[a].action===5 && Math.abs(y-r)+Math.abs(x-c)===1) {
+            row.loaders[a]++;
+            loaders++;
+          }
+        });
+        assert.ok(loaders>0);
+        if (loaders>=2) row.joint++;
+      });
+    }
     totals[policy] += frames.at(-1).ret;
   }
 }
 for (const [policy, total] of Object.entries(totals)) {
-  console.log(policy, total / seeds);
+  console.log(policy, total / seeds, JSON.stringify(stats[policy]));
 }
-
-// Force the first slot to verify routing independently of goal probabilities.
-const scene = {N:6, policy:"grillm_astar", locs:[[2,0],[5,5]], levels:[1,1],
-  blocks:[[2,1]], fLocs:[[2,3]], fLevels:[1], fTypes:[0], consumed:[false]};
-const choose = overrides => sim.step({...scene,...overrides,memory:[]},()=>0).decisions[0];
-assert.equal(choose({}).pathSteps,4);
-assert.ok([1,2].includes(choose({}).action));
-assert.equal(choose({blocks:[[2,1],[1,0],[3,0]]}).action,0);
-assert.equal(choose({locs:[[2,2],[5,5]]}).action,5);
