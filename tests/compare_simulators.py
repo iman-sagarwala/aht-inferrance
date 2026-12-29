@@ -18,7 +18,7 @@ for config in (dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
         query["levels"]=[",".join(str(a["level"]) for a in config["agentCfg"])]
     data=simulate(query,compare=True)
     runs=[data["episode"],*data["comparisons"]]
-    assert [ep["policy"] for ep in runs]==["grill","grillm","oracle","forager","baseline"]
+    assert [ep["policy"] for ep in runs]==["grill","grillm","baseline","forager"]
     for py in runs:
         policy=py["policy"]
         q=dict(config,policy=policy)
@@ -52,17 +52,17 @@ for t in range(1,21):
         collected.append((t,int(reward)))
     if done:
         break
-assert collected == [(8,4),(17,4)], collected
+assert collected == [(8,2),(17,2)], collected
 print("PASS midpoint orchard",collected)
 
 from src.environments.lbf.lbf import make
 env, defaults = make()
 assert env.n_fruit_types == 5
-for fruit,points in enumerate((2,4,6,10,5)):
+for fruit,points in enumerate((1,2,3,4,6)):
     for level in (1,6):
         assert int(env.compute_reward(0,fruit,level)) == points
 import jax
 obs, initial = env.reset_env(jax.random.PRNGKey(7),defaults)
 assert obs.shape == env.observation_space(defaults).shape
-assert int(initial.max_available_reward)==sum((2,4,6,10,5)[t] for t in initial.fruit_types.tolist())
+assert int(initial.max_available_reward)==sum((1,2,3,4,6)[t] for t in initial.fruit_types.tolist())
 print("PASS five-type default environment")

@@ -24,9 +24,27 @@ aside .row input[type=range] {width:108px;accent-color:#16716b}
 #boards article:nth-child(4){border-top-color:#965090}
 #boards article:nth-child(6){border-top-color:#59738c}
 #boards article:nth-child(5){border-top-color:#148669}
-@media(min-width:1350px){#boards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:1350px){#boards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){#boards{grid-template-columns:1fr}#boards canvas{max-width:360px;margin:auto}}
 #points {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 12px}
 #points span {display:flex;align-items:center;gap:5px;font-size:14px;font-weight:600;color:#184e39;text-transform:capitalize}
 #points img {width:24px;height:24px}
 #points small {color:#475968;margin-left:auto}
+#forager-log {margin:14px 0;background:white;border:1px solid #ccdcd9;border-radius:12px;overflow:hidden;font-size:14px}
+#forager-log header {display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 16px;background:#eff7f5;border-bottom:1px solid #ccdcd9}
+#forager-log header strong {font-size:17px;margin-right:auto;color:#104f4d}
+#forager-log select {width:auto}
+#forager-log .log-grid {display:grid;grid-template-columns:minmax(150px,24%) minmax(0,1fr)}
+#forager-log nav {position:relative;overflow:auto;max-height:330px;border-right:1px solid #dbe5e7}
+#forager-log nav button {display:block;width:100%;text-align:left;border:0;border-radius:0;padding:9px 12px;font-size:13px;color:#345162}
+#forager-log nav button:hover {background:#e5f1ef}
+#forager-log nav [aria-current] {background:#145b57;color:white;font-weight:600}
+#forager-log .log-entry {padding:15px;overflow:auto;max-height:390px;font-variant-numeric:tabular-nums}
+#forager-log p {margin:7px 0}
+#forager-log table {width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+#forager-log th,#forager-log td {text-align:right;padding:6px;border-bottom:1px solid #dae5e5}
+#forager-log th:first-child,#forager-log td:first-child {text-align:left}
+#forager-log .chosen {color:#125749;background:#def3e9;font-weight:600}
+#forager-log small {color:#506670;font-size:13px}
+#forager-log .log-outcome {padding:9px 10px;background:#f0f4fa;border-radius:6px}
+@media(max-width:720px){#forager-log .log-grid{grid-template-columns:1fr}#forager-log nav{max-height:100px}#forager-log .log-entry{padding:10px}}

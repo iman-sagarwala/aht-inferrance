@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const code = ["weights", "trial", "oracle"]
   .map(name => fs.readFileSync("docs/" + name + ".js", "utf8")).join("\n");
 const sim = eval(code + ";LBF");
-const totals = {grill: 0, grillm: 0, forager: 0, baseline: 0, oracle: 0};
+const totals = {grill: 0, grillm: 0, forager: 0, baseline: 0};
 const seeds = 50;
 const boardConfig = process.argv.includes("--small")
   ? {N:8, nA:2, nF:5, nO:6}
@@ -22,7 +22,7 @@ for (let seed = 0; seed < seeds; seed++) {
     assert.deepEqual(board, scenario);
     for (const frame of frames) {
       const points = init.fruit_types.reduce((sum, type, i) =>
-        sum + (frame.consumed[i] ? [2, 4, 6, 10, 5][type] : 0), 0);
+        sum + (frame.consumed[i] ? [1, 2, 3, 4, 6][type] : 0), 0);
       assert.equal(frame.ret, points);
     }
     const row = stats[policy];

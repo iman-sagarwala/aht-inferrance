@@ -11,16 +11,16 @@ const cold = tick(fruits,[0,3]);
 assert.equal(cold.decisions[0].target,0);
 assert.deepEqual(cold.decisions[0].known,[]);
 assert.deepEqual(memory[1].stats,{});
-assert.equal(tick([[6,7]],[3]).reward,10);
+assert.equal(tick([[6,7]],[3]).reward,4);
 const warm = tick(fruits,[0,3]).decisions[0];
 assert.equal(warm.target,1);
 assert.equal(warm.mode,"points/step");
-assert.deepEqual(warm.known,[[0,2,1],[3,10,1]]);
+assert.deepEqual(warm.known,[[0,1,1],[3,4,1]]);
 assert.equal(tick([[3,3]],[2],{memory:[]}).decisions[0].target,0);
 assert.equal(tick([[2,6]],[2],{memory:[]}).decisions[0].target,-1);
 const shared = [];
 tick([[6,7]],[4],{memory:shared,locs:[[6,6],[6,8]],fLevels:[3]});
-for (const m of shared) assert.deepEqual(m.stats[4],[5,1]);
+for (const m of shared) assert.deepEqual(m.stats[4],[6,1]);
 const travel=[];
 for(let x=9;x<=14;x++){
   const move=tick([[0,0]],[1],{memory:travel,locs:[[6,x],[14,0]]});
@@ -48,7 +48,22 @@ for(let seed=0;seed<100;seed++){
 }
 console.log("PASS visibility, learning, private memory, shared loading, exploration and routing");
 
-// Changing fruit targets must never interrupt a straight run for either robot.
+// Exploration stops immediately for a reachable fruit behind the agent.
+const turnMemory=[];
+assert.equal(tick([],[],{memory:turnMemory}).decisions[0].action,4);
+assert.equal(tick([[6,4]],[3],{memory:turnMemory}).decisions[0].action,3);
+assert.equal(tick(fruits,[0,4]).decisions[0].target,1);
+const failMemory=[];
+const failed=()=>tick(fruits,[1,2],{memory:failMemory,locs:[[6,6],[4,5]],fLevels:[3,1]});
+for(let i=0;i<5;i++){
+  const result=failed();
+  assert.equal(result.decisions[0].action,5);
+  assert.equal(result.consumed[0],false);
+}
+for(let i=0;i<5;i++) assert.equal(failed().decisions[0].target,1);
+assert.equal(failed().decisions[0].target,0);
+assert.deepEqual(failMemory[0].stats,{});
+
 const dirs=[[0,0],[-1,0],[1,0],[0,-1],[0,1]];
 for(let seed=0;seed<50;seed++){
   const ep=makeEpisode({N:8,nA:2,nF:5,T:5,nO:6,steps:30,seed,policy:"forager"}).episode;
@@ -62,8 +77,8 @@ for(let seed=0;seed<50;seed++){
         const r=y+dirs[d][0], c=x+dirs[d][1];
         return r>=0&&r<8&&c>=0&&c<8&&!taken.some(([i,j])=>r===i&&c===j);
       };
-      if(h && free(h)) assert.equal(action,h);
-      if(h && action && action!==h) assert.ok((turns.indexOf(action)-turns.indexOf(h))%2);
+      if(frame.decisions[a].target<0 && h && free(h)) assert.equal(action,h);
+      if(frame.decisions[a].target<0 && h && action && action!==h) assert.ok((turns.indexOf(action)-turns.indexOf(h))%2);
       if(action) assert.ok(free(action));
       headings[a]=action||turns[(turns.indexOf(h||[4,2][a])+1)%4];
     });

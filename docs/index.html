@@ -26,11 +26,11 @@
   dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
   #err { color: #a00; min-height: 1.3em; margin: 6px 0; font-size: 0.9rem; }
 </style>
-<link rel="stylesheet" href="comparison.css?v=five2">
+<link rel="stylesheet" href="comparison.css?v=strength1">
 </head>
 <body>
 <h1>LBF simulator</h1>
-<p class="intro">One starting board, five policies. Every robot on a board runs that board’s policy.
+<p class="intro">One starting board, four policies. Every robot on a board runs that board’s policy.
  <a href="setup.html">Set agent levels</a></p>
 <div class="layout">
   <section>
@@ -64,7 +64,7 @@
       <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. Oracle A* circles mark 5 cells from each robot. Matching shading includes visible diagonal corners.</div>
       -->
 
-      <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. Board 3 assumes full team strength and breaks ties by obstacle-aware distance from the team midpoint. On board 4, each Forager learns independently from its own collections. Boards 1 and 5 swap when you change the first policy. Each sight outline matches its robot’s ID color.</div>
+      <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. On board 4, Foragers try unfamiliar types first, then compare learned points per step. Boards 1 and 3 swap when you change the first policy. Each sight outline matches its robot’s ID color. Adjacent robots must load together with enough combined ability to collect a fruit in one step.</div>
       <div class="row"><label for="grid">Grid size <b id="grid-v">20</b></label><input id="grid" type="range" min="3" max="50" value="20"></div>
       <div class="row"><label for="agents">Number of agents <b id="agents-v">4</b></label><input id="agents" type="range" min="2" max="25" value="4"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">30</b></label><input id="fruits" type="range" min="1" max="100" value="30"></div>
@@ -77,16 +77,16 @@
     <div style="display:flex;gap:8px;align-items:center">
       <button id="run" class="primary">Run</button>
       <button id="reseed">New seed</button>
-      <button id="forage-demo">Forager demo ? step 56</button>
+      <button id="forage-demo">Forager demo · step 51</button>
     </div>
     <div id="err" role="alert"></div>
   </aside>
 </div>
 <script src="weights.js?v=points1"></script>
-<script src="trial.js?v=five2"></script>
-<script src="oracle.js?v=five2"></script>
-<script src="runs.js?v=five2"></script>
-<script src="comparison.js?v=five2"></script>
+<script src="trial.js?v=strength1"></script>
+<script src="oracle.js?v=strength1"></script>
+<script src="runs.js?v=strength1"></script>
+<script src="comparison.js?v=strength1"></script>
 <script>
 (function () {
   "use strict";
@@ -114,8 +114,8 @@
       if($(key+"-v")) $(key+"-v").textContent=value;
     }
     run();
-    player.go(56);
-    $("board-3").scrollIntoView({block:"center"});
+    player.go(51);
+    $("forager-log").scrollIntoView({block:"center"});
   };
   $("policy").addEventListener("change", run);
   $("run").addEventListener("click", run);

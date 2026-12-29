@@ -103,7 +103,15 @@ function comparisonPlayer(icons) {
         c.font="bold 23px sans-serif"; c.fillStyle="#fff"; c.fillText(agent,l+19,t+16);
       }
     }
-    ep.fruit_locs.forEach((p,i)=>{if(!frame.consumed[i]) piece(p,icons[meta.fruit_names[ep.fruit_types[i]]],ep.fruit_levels[i],undefined,ep.fruit_rewards?.[i]);});
+    ep.fruit_locs.forEach(([y,x],i)=>{
+      if(frame.consumed[i]) return;
+      const work=frame.progress?.[i]??0;
+      piece([y,x],icons[meta.fruit_names[ep.fruit_types[i]]],ep.fruit_levels[i]-work,undefined,ep.fruit_rewards?.[i]);
+      if(work){
+        c.fillStyle="#203c46"; c.fillRect(x*100+3,y*100+88,94,10);
+        c.fillStyle="#39ddae"; c.fillRect(x*100+3,y*100+88,94*work/ep.fruit_levels[i],10);
+      }
+    });
     frame.locs.forEach((p,i)=>piece(p,icons.agent,ep.agent_levels[i],i));
     if(ep.policy==="forager"){
       // Use recorded displacement so collisions and replay scrubbing stay accurate.
@@ -135,26 +143,138 @@ function comparisonPlayer(icons) {
     panel.querySelector("header span").textContent="Reward "+frame.ret+" / "+ep.max_reward;
     panel.querySelector(".totals").textContent=frame.consumed.filter(Boolean).length+" of "+meta.n_fruits+
       " collected · "+(f>=ep.steps?"Finished at step "+ep.steps:"Step "+f)+
-      (ep.policy==="forager" && f<ep.steps?" ? Arrow = next move ? Dot = stationary":"");
+      (ep.policy==="forager" && f<ep.steps?" · Arrow = next move · Dot = stationary":"");
     panel.querySelector(".choices").textContent=frame.decisions ? frame.decisions.map((d,i)=>{
       const action=meta.action_names[d.action];
       if(d.known){
         const history=d.known.map(([t,v,n])=>meta.fruit_names[t]+" +"+v+" ("+n+")").join(", ");
         const target=d.target<0?"":" → "+meta.fruit_names[ep.fruit_types[d.target]]+" ["+ep.fruit_locs[d.target].join(", ")+"]";
-        return "Agent "+i+" · "+action+target+" · "+d.mode+"\nLearned: "+(history||"nothing yet");
+        const options=(d.options||[]).map(([t,walk,mean,load=1])=>{
+          const fruit=meta.fruit_names[ep.fruit_types[t]];
+          const score=mean===null?"unknown":(mean/(walk+load)).toFixed(2)+" pts/step";
+          return fruit+" ["+ep.fruit_locs[t].join(", ")+"] · "+(walk+load)+" steps · "+score;
+        });
+        return ["Agent "+i+" · "+action+target+" · "+d.mode,
+          ...options.map((text,k)=>(k===0?"✓ ":"  ")+text),
+          "Learned: "+(history||"nothing yet")].join("\n");
       }
       if (d.target<0) return "Agent "+i+" · "+action+(ep.policy.startsWith("grill")?" · idle":" · no target");
       let extra=d.pathSteps===undefined?"":d.pathSteps===null?" ? blocked":" ? A* "+d.pathSteps+" steps";
       if(d.ability!==undefined) extra=" · ability "+d.ability+(ep.policy==="oracle"?" · A* ":" · midpoint ")+d.distance;
       const t=d.target, points=ep.fruit_rewards?.[t] ?? ep.fruit_levels[t];
       return "Agent "+i+" · "+action+" → "+meta.fruit_names[ep.fruit_types[t]]+
-        " ["+ep.fruit_locs[t].join(", ")+"] · +"+points+" pts · needs "+ep.fruit_levels[t]+extra;
+        " ["+ep.fruit_locs[t].join(", ")+"] · +"+points+" pts · "+(frame.progress?"work left "+(ep.fruit_levels[t]-frame.progress[t]):"needs "+ep.fruit_levels[t])+extra;
     }).join("\n") : "Episode complete";
+  }
+
+  const log=document.createElement("section");
+  log.id="forager-log";
+  log.hidden=true;
+  log.innerHTML=`
+    <header><strong>Forager decision log</strong>
+      <label>Inspect <select aria-label="Forager agent"></select></label>
+      <button type="button">Next learned choice</button></header>
+    <div class="log-grid"><nav aria-label="Forager steps"></nav><div class="log-entry"></div></div>`;
+  $("scrub").after(log);
+  const picker=log.querySelector("select"), timeline=log.querySelector("nav");
+  let loggedEpisode, loggedAgent;
+  picker.onchange=()=>{stop();draw();};
+
+  function renderLog(ep){
+    log.hidden=!ep?.frames[0].decisions?.[0]?.known;
+    if(log.hidden) return;
+    if(loggedEpisode!==ep){
+      picker.replaceChildren(...ep.agent_levels.map((_,i)=>new Option("Agent "+i,i)));
+    }
+    const a=Number(picker.value), t=Math.min(f,ep.steps-1);
+    const name=i=>meta.fruit_names[ep.fruit_types[i]];
+    const fruit=i=>name(i)+" ["+ep.fruit_locs[i].join(", ")+"]";
+    const frames=ep.frames, frame=frames[t], after=frames[t+1], d=frame.decisions[a];
+    const label=x=>x.target<0?x.mode:meta.action_names[x.action]+" → "+name(x.target);
+    const learned=x=>x.mode==="points/step" && x.options?.length>=2;
+    const jump=i=>{stop();go(i);};
+    if(loggedEpisode!==ep || loggedAgent!==a){
+      loggedEpisode=ep; loggedAgent=a;
+      timeline.replaceChildren(...frames.slice(0,-1).map((row,i)=>{
+        const button=document.createElement("button"), decision=row.decisions[a];
+        button.type="button";
+        button.textContent=i+" · "+label(decision)+(learned(decision)?" · compare":"");
+        button.onclick=()=>jump(i);
+        return button;
+      }));
+    }
+    timeline.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    const active=timeline.children[t];
+    active.setAttribute("aria-current","step");
+    if(active.offsetTop<timeline.scrollTop || active.offsetTop+active.offsetHeight>timeline.scrollTop+timeline.clientHeight)
+      timeline.scrollTop=active.offsetTop-timeline.clientHeight/2;
+    const seek=log.querySelector("header button");
+    const next=frames.findIndex((row,i)=>i>t && i<ep.steps && learned(row.decisions[a]));
+    seek.disabled=next<0;
+    seek.onclick=()=>jump(next);
+
+    const entry=log.querySelector(".log-entry");
+    entry.replaceChildren();
+    function line(tag,text){
+      const el=document.createElement(tag);
+      el.textContent=text;
+      entry.append(el);
+      return el;
+    }
+    line("strong","Step "+t+" → "+(t+1)+" · Agent "+a+" at ["+frame.locs[a].join(", ")+"] · "+label(d));
+    const memory=d.known.map(([type,mean,n])=>meta.fruit_names[type]+" +"+mean+" ("+n+"×)");
+    line("p","Before the move · "+(memory.join(" · ")||"No rewards observed yet"));
+    const choices=d.options||[];
+    let reason;
+    if(!choices.length){
+      reason=d.target>=0?"This older recording has no candidate scores.":
+        "No eligible fruit. "+(d.action?"Explore "+meta.action_names[d.action].toLowerCase()+".":"Turn in place.");
+    } else if(choices[0][2]===null){
+      reason="Try the nearest unfamiliar type first. Known fruit takes lower priority.";
+    } else {
+      reason=choices.length===1?"One familiar target is available.":"Compare saved averages per step. Higher scores win, then shorter paths, then fruit order.";
+    }
+    line("p",reason);
+    if(choices.length){
+      const table=document.createElement("table");
+      table.innerHTML="<thead><tr><th>Fruit</th><th>Prior mean</th><th>Walk + load</th><th>Pts/step</th></tr></thead>";
+      const body=table.createTBody();
+      for(const [i,walk,mean,load=1] of choices){
+        const row=body.insertRow();
+        if(i===d.target) row.className="chosen";
+        for(const value of [(i===d.target?"✓ ":"")+fruit(i),mean??"Unknown",walk+" + "+load,
+          mean===null?"—":(mean/(walk+load)).toFixed(3)]) row.insertCell().textContent=value;
+      }
+      entry.append(table);
+    }
+    const audit=frame.foragerAudit?.[a];
+    if(audit){
+      line("small","Visible strength "+audit.ability+" · Own "+ep.agent_levels[a]+
+        (audit.excluded.length?" · Skipped "+audit.excluded.map(([i,why])=>fruit(i)+" ("+why+")").join(", "):""));
+    }
+    const [y,x]=frame.locs[a];
+    const updates=[];
+    const stats=new Map(d.known.map(([type,mean,n])=>[type,[mean,n]]));
+    if(d.action===5) ep.fruit_locs.forEach(([r,c],i)=>{
+      if(frame.consumed[i] || !after.consumed[i] || Math.abs(r-y)+Math.abs(c-x)!==1) return;
+      const type=ep.fruit_types[i], points=ep.fruit_rewards[i];
+      const [old,n]=stats.get(type)||[0,0], avg=(old*n+points)/(n+1);
+      stats.set(type,[avg,n+1]);
+      updates.push(name(i)+" +"+points+" · mean "+(n?old:"unknown")+" → "+avg+" ("+(n+1)+"×)");
+    });
+    const moved=after.locs[a].some((v,k)=>v!==frame.locs[a][k]);
+    const partial=frame.progress && d.action===5 && d.target>=0 && !after.consumed[d.target]
+      ? "Loading "+name(d.target)+" · "+after.progress[d.target]+"/"+ep.fruit_levels[d.target]+" work done. Memory unchanged." : "";
+    const outcome=updates.length?[...updates,partial].filter(Boolean).join(" · "):partial?partial:d.action===5?"Load failed. Memory unchanged.":
+      moved?"Moved to ["+after.locs[a].join(", ")+"]. Memory unchanged.":
+      d.action?"Move blocked. Memory unchanged.":"Stayed in place. Memory unchanged.";
+    line("p","Outcome · "+outcome).className="log-outcome";
   }
 
   function draw() {
     if(!episodes.length) return;
     panels.forEach((panel,i)=>render(panel,episodes[i]));
+    renderLog(episodes.find(ep=>ep.policy==="forager"));
     if(!recording) liveFrame=f;
     $("scrub").value=f;
     $("r-step").textContent=f+" / "+end;
@@ -184,7 +304,9 @@ function comparisonPlayer(icons) {
         legend.append(item);
       });
       const help=document.createElement("small");
-      help.textContent="Green = points · White = strength";
+      help.textContent=data.episode.frames[0].progress
+        ?"Green = points · White = fruit work left / robot ability · 1 step = 1 simulated second"
+        :"Green = points · White = strength";
       legend.append(help);
     } else legend.textContent="Legacy recording · points equal fruit level";
     end=Math.max(...episodes.map(ep=>ep.steps));
@@ -200,7 +322,7 @@ function comparisonPlayer(icons) {
   function load(cfg) {
     const data=LBF.makeEpisode(cfg);
     const other=cfg.policy==="baseline"?"grill":"baseline";
-    data.comparisons=["grillm","oracle","forager",other].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
+    data.comparisons=["grillm",other,"forager"].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
     library.live(data,()=>liveFrame);
     show(data,0,false);
   }

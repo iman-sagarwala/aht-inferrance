@@ -2,7 +2,7 @@
 
     python scripts/lbf_sim.py          # then open http://localhost:8765
 
-The browser runs the five-board comparison. /api/episode runs Python LBF.
+The browser runs the four-board comparison. /api/episode runs Python LBF.
 """
 
 import argparse
@@ -43,7 +43,9 @@ def simulate(q, compare=False):
     policy = q.get("policy", ["grill"])[0]
     result = episode(**cfg, policy=policy)
     if compare:
-        order = ("grillm", "oracle", "forager", "baseline", "grill")
+        order = ("grillm", "baseline", "grill", "forager")
+        if policy not in order:
+            raise ValueError("Select a comparison policy or use /api/episode for standalone runs")
         result["comparisons"] = [episode(**cfg, policy=p)["episode"] for p in order if p != policy]
     return result
 

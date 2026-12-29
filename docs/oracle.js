@@ -236,7 +236,9 @@ const LBF = (() => {
   function forage(s,a) {
     const pos=s.locs[a], radius=forageRadius;
     const sees=([y,x])=>Math.max(Math.abs(y-pos[0]),Math.abs(x-pos[1]))<=radius;
-    const m=s.memory[a] ||= {heading:[4,2,3,1][a%4],stats:{},visits:{},wait:0,last:-1};
+    const m=s.memory[a] ||= {heading:[4,2,3,1][a%4],stats:{},visits:{},wait:0,last:-1,time:0,retry:{}};
+    m.time++;
+    if(m.wait>=5) m.retry[m.last]=m.time+5;
     const here=id(pos,s.N);
     m.visits[here]=(m.visits[here]||0)+1;
     const blocked=new Set([...s.blocks,...s.locs].filter(sees).map(p=>id(p,s.N)));
@@ -251,29 +253,29 @@ const LBF = (() => {
     s.fLocs.forEach((p,i)=>{
       if(!s.consumed[i] && sees(p)){visible.push(i);blocked.add(id(p,s.N));}
     });
-    const candidates=[];
+    const candidates=[], excluded=[];
+    if(s.audit) s.audit[a]={ability,excluded};
     for(const i of visible){
-      if(s.fLevels[i]>ability || (m.last===i && m.wait>=5)) continue;
+      if(s.fLevels[i]>ability){excluded.push([i,"needs "+s.fLevels[i]]); continue;}
+      if(m.retry[i]>m.time){excluded.push([i,"retry in "+(m.retry[i]-m.time)]); continue;}
       const path=route(s.N,pos,s.fLocs[i],blocked);
       if(Number.isFinite(path.distance)) candidates.push({target:i,...path});
+      else excluded.push([i,"no visible path"]);
     }
     const known=Object.entries(m.stats).map(([type,[sum,n]])=>[+type,sum/n,n]);
     const means=new Map(known.map(([t,v])=>[t,v]));
-    const familiar=new Set(candidates.map(d=>s.fTypes[d.target]).filter(t=>means.has(t)));
-    const learned=familiar.size>=2;
-    const prior=known.reduce((sum,[,v])=>sum+v,0)/(known.length||1);
-    const score=d=>(means.get(s.fTypes[d.target])??prior)/(1+d.distance);
-    candidates.sort((x,y)=>(learned?score(y)-score(x):0)||x.distance-y.distance||x.target-y.target);
-    const choice=candidates[0], mode=learned?"points/step":"nearest";
-    if(choice?.action===5 && !m.turning){
-      m.wait=choice.target===m.last?m.wait+1:1;
+    // Unseen types first. One attempt costs walking distance plus a LOAD.
+    const rate=d=>(means.get(s.fTypes[d.target])??Infinity)/(1+d.distance);
+    candidates.sort((x,y)=>rate(y)-rate(x)||x.distance-y.distance||x.target-y.target);
+    if(candidates.length){
+      const choice=candidates[0];
+      m.wait=choice.action===5?(choice.target===m.last?m.wait+1:1):0;
       m.last=choice.target;
-      return {...choice,known,mode};
+      if(choice.action!==5) m.heading=choice.action;
+      const options=candidates.map(d=>[d.target,d.distance,means.get(s.fTypes[d.target])??null]);
+      return {...choice,known,options,mode:options[0][2]===null?"try new type":"points/step"};
     }
     m.wait=0; m.last=-1;
-    // A goal can set the initial heading or break a turn tie, never interrupt a run.
-    if(!m.started && choice && choice.action!==5) m.heading=choice.action;
-    m.started=true;
     const order=[1,4,2,3], k=order.indexOf(m.heading);
     const options=[];
     for(const turn of [0,1,3]){
@@ -283,13 +285,10 @@ const LBF = (() => {
       options.push({action,visits:m.visits[cell]||0});
       if(turn===0) break;
     }
-    const preferred=options.find(o=>o.action===choice?.action);
-    const action=preferred?.action || options.sort((x,y)=>x.visits-y.visits)[0]?.action || 0;
-    m.turning=!action;
+    const action=options.sort((x,y)=>x.visits-y.visits)[0]?.action || 0;
     // In a dead end, turn in place first. Never reverse in one tick.
     m.heading=action || order[(k+1)%4];
-    if(preferred) return {...choice,known,mode};
-    return {target:-1,action,known,mode:action?(choice?"straight run":"exploring"):"turn in place"};
+    return {target:-1,action,known,mode:action?"exploring":"turn in place"};
   }
 
   function step(s, random = () => 0) {
@@ -354,7 +353,8 @@ const LBF = (() => {
     const board={N,levels,blocks,fLocs,fLevels,fTypes,policy,memory:[]};
     for (let t=0;t<steps;t++) {
       const prev=frames[t];
-      const result=step({...board,locs:prev.locs,consumed:prev.consumed},random);
+      if(policy==="forager") prev.foragerAudit=[];
+      const result=step({...board,locs:prev.locs,consumed:prev.consumed,audit:prev.foragerAudit},random);
       prev.decisions=result.decisions;
       frames.push({locs:result.locs, consumed:result.consumed, ret:prev.ret+result.reward,
         action:result.decisions[0].action, mate_action:result.decisions[1].action});

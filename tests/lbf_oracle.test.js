@@ -6,7 +6,7 @@ const orange = {
 };
 let result = step(orange);
 assert.deepEqual(result.decisions.map(d=>d.action), [5,5,5,1]);
-assert.equal(result.reward, 4);
+assert.equal(result.reward, 2);
 assert.ok(result.consumed[0]);
 
 // The diagonal agent increases estimated strength but cannot load until it moves.
@@ -14,7 +14,7 @@ const hard = {...orange, fLevels:[9]};
 result = step(hard);
 assert.ok(result.decisions.every(d => d.ability===9));
 assert.equal(result.reward, 0);
-assert.equal(step({...hard, locs:result.locs}).reward, 4);
+assert.equal(step({...hard, locs:result.locs}).reward, 2);
 const remote = step({...hard,locs:[...hard.locs.slice(0,3),[3,5]]});
 assert.equal(remote.decisions[0].target,0);
 assert.equal(remote.reward,0);
@@ -40,7 +40,7 @@ assert.deepEqual(step(split).decisions.map(d=>d.target),[1,1]);
 const original = step({...split,policy:"baseline"});
 assert.deepEqual(original.decisions.map(d=>d.target),[1,1]);
 assert.deepEqual(original.decisions.map(d=>d.action),[4,5]);
-assert.equal(original.reward,2);
+assert.equal(original.reward,1);
 const distant = {...split, levels:[1,1], fTypes:[3,0], fLevels:[2,1]};
 assert.equal(step(distant).decisions[0].target,0);
 assert.equal(step({...distant,policy:"baseline"}).decisions[0].target,0);
@@ -67,7 +67,7 @@ assert.equal(start.reward,0);
 // Both agents approach and load a single distant fruit from different sides.
 let shared = {...orchard,blocks:[],locs:[[4,0],[4,6]],fLocs:[[4,3]],fLevels:[3],consumed:[false]};
 for(let i=0;i<3;i++) shared={...shared,...step(shared)};
-assert.equal(shared.reward,4);
+assert.equal(shared.reward,2);
 assert.equal(shared.consumed[0],true);
 
 // The obstacle makes the nearer eastern fruit slower from the midpoint.
@@ -79,14 +79,14 @@ for(let tick=1;tick<=20;tick++){
   if(tick===8) assert.deepEqual(replay.consumed,[true,false]);
   if(replay.consumed.every(Boolean)) {console.log("Collected both at step",tick); break;}
 }
-assert.equal(total,8);
+assert.equal(total,4);
 
 for (const policy of ["baseline","oracle"]) {
   const mixed={...split,policy,fTypes:[3,0],fLevels:[1,3]};
   assert.deepEqual(step(mixed).decisions.map(d=>d.target),[0,0]);
-  assert.equal(step(mixed).reward,10);
+  assert.equal(step(mixed).reward,4);
   assert.equal(step({...mixed,fLevels:[4,3]}).decisions[0].target,1);
-  for (const [type,points] of [2,4,6,10,5].entries()) {
+  for (const [type,points] of [1,2,3,4,6].entries()) {
     for (const level of [1,6]) {
       const board={...orange,policy,fLevels:[level],fTypes:[type]};
       const loaded=step(board);

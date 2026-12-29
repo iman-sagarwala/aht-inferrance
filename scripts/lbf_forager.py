@@ -37,7 +37,7 @@ class Forager:
     def __init__(self, i):
         self.i = i
         self.heading = (4, 2, 3, 1)[i % 4]
-        self.started = self.turning = False
+        self.time, self.retry = 0, {}
         self.visits = Counter()
         self.stats = {}
         self.wait, self.last = 0, -1
@@ -49,6 +49,9 @@ class Forager:
     def decide(self, size, locs, levels, blocks, fruits, types, needs, consumed):
         pos = locs[self.i]
         self.visits[pos] += 1
+        self.time += 1
+        if self.wait >= 5:
+            self.retry[self.last] = self.time + 5
 
         def sees(p):
             return max(abs(p[0]-pos[0]), abs(p[1]-pos[1])) <= self.radius
@@ -62,33 +65,28 @@ class Forager:
 
         candidates = []
         for i in visible:
-            if needs[i] > ability or (i == self.last and self.wait >= 5):
+            if needs[i] > ability or self.retry.get(i, 0) > self.time:
                 continue
             path = route(pos, fruits[i], free)
             if path:
                 candidates.append((path[0], i, path[1]))
         means = {t: total/n for t, (total, n) in self.stats.items()}
         known = [[t, means[t], self.stats[t][1]] for t in sorted(means)]
-        preferred = None
         if candidates:
-            learned = len({types[i] for _, i, _ in candidates if types[i] in means}) >= 2
-            prior = sum(means.values()) / max(1, len(means))
-
             def rank(item):
                 d, i, _ = item
-                return (-means.get(types[i], prior)/(1+d) if learned else 0, d, i)
+                value = means.get(types[i])
+                return (value is not None, -(value or 0)/(1+d), d, i)
 
-            d, i, action = min(candidates, key=rank)
-            choice = dict(target=i, action=action, distance=d, known=known,
-                          mode="points/step" if learned else "nearest")
-            if action == 5 and not self.turning:
-                self.wait = self.wait+1 if i == self.last else 1
-                self.last = i
-                return choice
-            preferred = action
-            if not self.started and action != 5:
+            candidates.sort(key=rank)
+            d, i, action = candidates[0]
+            self.wait = (self.wait+1 if i == self.last else 1) if action == 5 else 0
+            self.last = i
+            if action != 5:
                 self.heading = action
-        self.started = True
+            options = [[dist_i, dist, means.get(types[dist_i])] for dist, dist_i, _ in candidates]
+            return dict(target=i, action=action, distance=d, known=known, options=options,
+                        mode="points/step" if types[i] in means else "try new type")
         self.wait, self.last = 0, -1
         options = []
         for turn in (0, 1, 3):
@@ -98,14 +96,10 @@ class Forager:
                 options.append((self.visits[q], action))
                 if turn == 0:
                     break
-        self.turning = not options
-        if any(action == preferred for _, action in options):
-            self.heading = preferred
-            return choice
         if options:
             self.heading = min(options, key=lambda item: item[0])[1]
         else:
             # A dead end requires two quarter turns over successive ticks.
             self.heading = CLOCKWISE[(CLOCKWISE.index(self.heading)+1) % 4]
         return dict(target=-1, action=self.heading if options else 0, known=known,
-                    mode=("straight run" if candidates else "exploring") if options else "turn in place")
+                    mode="exploring" if options else "turn in place")
