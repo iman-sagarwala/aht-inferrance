@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # reuse the Python 3.11+ shim from the exporter
 
 import export_lbf_episodes as ex  # noqa: E402  (must come first: installs the shim)
-from lbf_comparison import episode
+from lbf_comparison import episode, MIN_EPISODE_STEPS
 
 DOCS = os.path.join(ex.ROOT, "docs")
 ICONS = os.path.join(DOCS, "icons")
@@ -30,8 +30,8 @@ def simulate(q, compare=False):
         return v
 
     cfg = dict(N=num("grid",3,50,20), nA=num("agents",2,25,4),
-               nF=num("fruits",1,100,30), nO=num("obst",0,300,25),
-               T=num("types",1,5,5), steps=num("steps",5,300,30),
+               nF=num("fruits",1,100,30), nO=num("obst",0,300,0),
+               T=num("types",1,5,5), steps=MIN_EPISODE_STEPS,
                seed=num("seed",0,10**9,0))
     if cfg["nA"] + cfg["nF"] + cfg["nO"] > cfg["N"]**2:
         raise ValueError("Too many agents, blocks and fruits")

@@ -7,18 +7,12 @@ import jax
 import jax.numpy as jnp
 import optax
 from flax import linen as nn
-from rejax.networks import DiscretePolicy
-from src.algos.new_5.new_5 import NEW5
-from src.algos.new_6.new_6 import NEW6
+from lbf_comparison import initial_board, MIN_EPISODE_STEPS
+from lbf_policy import actor, encoder, controller, features, predict, scores, actions_for
 from src.environments.lbf.lbf import LBFEnv, LBFEnvParams
 
-controller = DiscretePolicy(6, (32, 32), nn.swish)
-iterations = 64
-
-
-def features(d):
-    return jnp.concatenate([jnp.sign(d), jnp.abs(d) / 8.,
-                            (jnp.abs(d).sum(-1, keepdims=True) == 1).astype(float)], -1)
+BATCH, STEPS, ITERATIONS = 12, MIN_EPISODE_STEPS, 128
+AGENTS, FRUITS = 4, 30
 
 
 def imitate(key):
@@ -27,7 +21,7 @@ def imitate(key):
     tx = optax.adam(0.004)
     def update(i, carry):
         weights, optimizer = carry
-        d = jax.random.randint(jax.random.fold_in(key, i), (256, 2), -7, 8)
+        d = jax.random.randint(jax.random.fold_in(key, i), (256, 2), -19, 20)
         y, x = d.T
         labels = jnp.where(abs(y) >= abs(x), jnp.where(y<0,1,2), jnp.where(x<0,3,4))
         labels = jnp.where(abs(y)+abs(x)==1, 5, labels)
@@ -36,64 +30,103 @@ def imitate(key):
             return -dist.log_prob(labels).mean()
         updates, optimizer = tx.update(jax.grad(loss)(weights), optimizer)
         return optax.apply_updates(weights, updates), optimizer
-    return jax.lax.fori_loop(0, 500, update, (params, tx.init(params)))[0]
+    return jax.lax.fori_loop(0, 1500, update, (params, tx.init(params)))[0]
 
 
-def move(weights, starts, targets):
-    dist = controller.apply(weights, features(targets-starts), method="_action_dist")
-    return dist.mode()
+def train(policy, bc, boards, seed):
+    """Independent PPO with shared parameters and simultaneous four-agent actions."""
+    env = LBFEnv(20, AGENTS, FRUITS, 5, 4, include_agent_features=False)
+    params = LBFEnvParams(max_steps_in_episode=STEPS, team_reward=True,
+                          move_penalty=0., load_penalty=0.)
+    recurrent = policy == "grillm"
+    key, ka, kv, ke, kd = jax.random.split(jax.random.PRNGKey(seed), 5)
+    critic = nn.Sequential([nn.Dense(32), nn.swish, nn.Dense(1)])
+    decoder = nn.Dense(6)
+    zeros = jnp.zeros((AGENTS,64))
+    ctx_size = 23 + (10 if recurrent else 0)
+    net = {policy: actor.init(ka, jnp.zeros((1,14+ctx_size))),
+           "value": critic.init(kv, jnp.zeros((1,ctx_size)))}
+    if recurrent:
+        net["encoder"] = encoder.init(ke,(zeros,zeros),
+                                      (jnp.zeros((AGENTS,1,29)),jnp.zeros((AGENTS,1),bool)))
+        net["decoder"] = decoder.init(kd,jnp.zeros((1,10)))
+    opt = optax.chain(optax.clip_by_global_norm(1.), optax.adam(0.003))
+    optimizer = opt.init(net)
 
+    def rollout(net, start, rng):
+        def step(carry, k):
+            s, mem = carry
+            logits, (h,c), inputs = predict(net,policy,s,mem)
+            fruit, ctx, mask, mate, x = inputs
+            goals = jax.random.categorical(k, logits)
+            logp = -optax.softmax_cross_entropy_with_integer_labels(logits, goals)
+            moves = actions_for(bc,s,goals)
+            _, s, reward, _, _ = env.step_env(k,s,moves,params)
+            return (s,(h,c,moves)), (fruit,ctx,mask,x,moves[mate],goals,logp,reward)
+        memory = (zeros,zeros,jnp.zeros(AGENTS,jnp.int32))
+        return jax.lax.scan(step,(start,memory),jax.random.split(rng,STEPS))[1]
 
-class TrialEnv(LBFEnv):
-    def oracle_policy(self, key, state, agent_idx):
-        # Training partner follows the nearest remaining fruit.
-        pos = state.agent_locs[agent_idx]
-        distances = jnp.abs(state.fruit_locs-pos).sum(-1)
-        goal = jnp.argmin(jnp.where(state.fruit_consumed, 999, distances))
-        return move(bc, pos[None], state.fruit_locs[goal][None])[0]
+    @jax.jit
+    def iteration(net, optimizer, batch, rng):
+        fruit,ctx,mask,x,labels,goals,old,rewards = jax.vmap(
+            rollout, in_axes=(None,0,0))(net,batch,jax.random.split(rng,BATCH))
+        value = critic.apply(net["value"],ctx)[...,0]
+        delta = rewards[...,None] + .99*jnp.pad(value[:,1:],((0,0),(0,1),(0,0))) - value
+        def gae(carry, d):
+            adv = d + .99*.95*carry
+            return adv, adv
+        adv = jax.lax.scan(gae, jnp.zeros_like(value[:,0]),delta.swapaxes(0,1),
+                           reverse=True)[1].swapaxes(0,1)
+        targets = value + adv
+        adv = (adv-adv.mean())/(adv.std()+1e-6)
 
+        def loss(p):
+            logits = scores(p[policy],fruit,ctx,mask)
+            logp = -optax.softmax_cross_entropy_with_integer_labels(logits,goals)
+            ratio = jnp.exp(logp-old)
+            surrogate = jnp.minimum(ratio*adv, jnp.clip(ratio,.8,1.2)*adv)
+            entropy = -(jax.nn.softmax(logits)*jax.nn.log_softmax(logits)).sum(-1)
+            err = critic.apply(p["value"],ctx)[...,0]-targets
+            result = -surrogate.mean() + .25*jnp.mean(err**2) - .002*entropy.mean()
+            if recurrent:
+                # Train the recurrent embedding on each robot's nearest teammate action.
+                seq = x.swapaxes(1,2).reshape((-1,STEPS,x.shape[-1]))
+                init = jnp.zeros((len(seq),64))
+                _,z = encoder.apply(p["encoder"],(init,init),
+                                    (seq,jnp.zeros(seq.shape[:2],bool)))
+                aux = decoder.apply(p["decoder"],z)
+                y = labels.swapaxes(1,2).reshape((-1,STEPS))
+                result += optax.softmax_cross_entropy_with_integer_labels(aux,y).mean()
+            return result
 
-class TrialController:
-    def get_low_level_actions(self, key, params, obss, goal_idxs, states):
-        fruit = states.fruit_locs[jnp.arange(goal_idxs.shape[0]), jnp.minimum(goal_idxs, 4)]
-        action = move(bc, states.agent_locs[:, 0], fruit)
-        return jnp.where(goal_idxs == 5, 0, action)
+        def epoch(_, carry):
+            p, state = carry
+            updates, state = opt.update(jax.grad(loss)(p),state,p)
+            return optax.apply_updates(p,updates),state
+        net, optimizer = jax.lax.fori_loop(0,4,epoch,(net,optimizer))
+        return net, optimizer, rewards.sum(1).mean()
 
-
-class Grill(TrialController, NEW5):
-    pass
-
-
-class GrillM(TrialController, NEW6):
-    pass
-
-
-def export(params):
-    return jax.tree_util.tree_map(lambda v: v.tolist(), params["params"])
+    returns = []
+    for i in range(ITERATIONS):
+        batch = jax.tree_util.tree_map(lambda a:a[i*BATCH:(i+1)*BATCH],boards)
+        net,optimizer,ret = iteration(net,optimizer,batch,jax.random.fold_in(key,i))
+        returns.append(float(ret))
+        if i == 0 or (i+1)%8 == 0:
+            print(policy,i+1,"mean team return",sum(returns[-8:])/len(returns[-8:]),flush=True)
+    return {k:v for k,v in net.items() if k in (policy,"encoder")}
 
 
 if __name__ == "__main__":
+    print("Building matched simulator boards",flush=True)
+    boards = [initial_board(20,AGENTS,FRUITS,0,5,100000+i)[1]
+              for i in range(BATCH*ITERATIONS)]
+    boards = jax.tree_util.tree_map(lambda *xs:jnp.stack(xs),*boards)
     bc = jax.jit(imitate)(jax.random.PRNGKey(12))
-    weights = {"controller": export(bc)}
-    for name, cls in [("grill", Grill), ("grillm", GrillM)]:
-        print("Training", name, flush=True)
-        env = TrialEnv(8, 2, 5, 5, 4, include_agent_features=False)
-        kwargs = dict(action_space_n=6, encoder_output_size=10) if cls == GrillM else {}
-        algo = cls.create(env=env, env_params=LBFEnvParams(move_penalty=0., load_penalty=0., team_reward=True),
-                          num_envs=16, num_steps=64, num_epochs=3, num_minibatches=4,
-                          total_timesteps=iterations*1024, eval_freq=iterations*1024,
-                          max_grad_norm=0.5, learning_rate=0.001, gamma=0.99,
-                          normalize_observations=False, normalize_rewards=False,
-                          bc_net_params=None, **kwargs)
-        ts = algo.init_state(jax.random.PRNGKey(42))
-        train = jax.jit(lambda ts: algo.train_iteration(ts)[0])
-        for i in range(iterations):
-            ts = train(ts)
-            if i % 16 == 0:
-                print(i, int(ts.global_step))
-        weights[name] = export(ts.goal_actor_ts.params)
-        if cls == GrillM:
-            weights["encoder"] = export(ts.encoder_ts.params)
-        print(jax.tree_util.tree_map(lambda v: v.shape, ts.goal_actor_ts.params))
+    weights = {"controller":bc}
+    for policy,seed in [("grill",42),("grillm",43)]:
+        print("Training",policy,flush=True)
+        weights.update(train(policy,bc,boards,seed))
+    data = {k:jax.tree_util.tree_map(lambda a:a.tolist(),v["params"])
+            for k,v in weights.items()}
     Path("docs/weights.js").write_text("const LBFWeights = " + json.dumps(
-        weights, separators=(",",":"), allow_nan=False) + ";\n", newline="\n")
+        data, separators=(",",":"), allow_nan=False) + ";\n", newline="\n")

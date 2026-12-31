@@ -13,6 +13,7 @@ from ..environment import EnvState, EnvParams, Environment
 
 
 # Type IDs match the simulator icon order. Levels only set the loading threshold.
+MIN_EPISODE_STEPS = 100
 FRUIT_REWARDS = (1, 2, 3, 4, 6)  # apple, orange, pear, mango, plum
 
 
@@ -65,7 +66,7 @@ class LBFEnvParams(EnvParams):
     npc_policy_params: NPCPolicyParams = NPCPolicyParams()
     npc_type_dist: chex.Array = jnp.array(-1.0)
     feature_noise: float = 0.05
-    max_steps_in_episode: int = 30
+    max_steps_in_episode: int = MIN_EPISODE_STEPS
     move_penalty: float = 0.03
     load_penalty: float = 0.5
     team_reward: bool = False
@@ -470,7 +471,7 @@ class LBFEnv(Environment):
         """Check whether state is terminal."""
         max_steps_reached = state.time >= params.max_steps_in_episode
         all_fruits_consumed = state.fruit_consumed.all()
-        return jnp.logical_or(max_steps_reached, all_fruits_consumed)
+        return (state.time >= MIN_EPISODE_STEPS) & (max_steps_reached | all_fruits_consumed)
 
     def action_space(self, params: Optional[LBFEnvParams] = None) -> spaces.Discrete:
         """Action space of the environment."""

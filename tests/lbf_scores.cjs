@@ -4,18 +4,32 @@ const code = ["weights", "trial", "oracle"]
   .map(name => fs.readFileSync("docs/" + name + ".js", "utf8")).join("\n");
 const sim = eval(code + ";LBF");
 const totals = {grill: 0, grillm: 0, forager: 0, baseline: 0};
+const previous = {...totals};
 const seeds = 50;
+const csv = process.argv.includes("--csv");
+if (csv) console.log("seed,grill,grillm,forager,baseline");
 const boardConfig = process.argv.includes("--small")
-  ? {N:8, nA:2, nF:5, nO:6}
-  : {N:20, nA:4, nF:30, nO:25};
+  ? {N:8, nA:2, nF:5, nO:0}
+  : {N:20, nA:4, nF:30, nO:0};
 const stats = Object.fromEntries(Object.keys(totals).map(policy =>
   [policy, {fruits:0, clears:0, loaders:Array(boardConfig.nA).fill(0), joint:0, learnedRuns:0}]));
 for (let seed = 0; seed < seeds; seed++) {
   let board;
+  const scores = [seed];
   for (const policy of Object.keys(totals)) {
     const {frames, steps, policy: selected, radius, ...init} = sim.makeEpisode({
-      ...boardConfig, T: 5, steps: 30, seed, policy
+      ...boardConfig, T: 5, steps: 100, seed, policy
     }).episode;
+    assert.equal(steps, 100);
+    assert.deepEqual(init.blocks, []);
+    if (boardConfig.N === 20) {
+      const original = sim.makeEpisode({...boardConfig, nO:25, T:5, seed, policy}).episode;
+      const {frames: oldFrames, blocks, steps: oldSteps, policy: oldPolicy, radius: oldRadius, ...oldInit} = original;
+      assert.equal(oldRadius,radius); assert.equal(blocks.length,25);
+      assert.deepEqual({...oldInit, blocks:[]}, init);
+      assert.deepEqual(oldFrames[0].locs,frames[0].locs);
+      previous[policy] += oldFrames.at(-1).ret;
+    }
     assert.equal(selected, policy); if (policy==="forager") assert.equal(radius,3);
     const scenario = [init, frames[0].locs];
     board ??= scenario;
@@ -51,9 +65,11 @@ for (let seed = 0; seed < seeds; seed++) {
         if (loaders>=2) row.joint++;
       });
     }
+    scores.push(frames.at(-1).ret);
     totals[policy] += frames.at(-1).ret;
   }
+  if (csv) console.log(scores.join(","));
 }
 for (const [policy, total] of Object.entries(totals)) {
-  console.log(policy, total / seeds, JSON.stringify(stats[policy]));
+  console.error(policy, "open",total / seeds,"blocked",boardConfig.N===20 ? previous[policy]/seeds : "n/a", JSON.stringify(stats[policy]));
 }

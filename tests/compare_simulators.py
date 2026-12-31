@@ -8,8 +8,9 @@ const fs=require('fs');
 const code=['weights','trial','oracle'].map(n=>fs.readFileSync('docs/'+n+'.js','utf8')).join('\\n');
 eval(code+';console.log(JSON.stringify(LBF.makeEpisode('+process.argv[1]+').episode))');
 """
-for config in (dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
-               dict(N=7,nA=4,nF=7,T=4,nO=3,steps=12,seed=47,agentCfg=[dict(level=i) for i in (1,2,3,3)]),
+for config in (dict(N=20,nA=4,nF=30,T=5,nO=0,steps=100,seed=0),
+               dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
+               dict(N=7,nA=4,nF=7,T=4,nO=3,steps=150,seed=47,agentCfg=[dict(level=i) for i in (1,2,3,3)]),
                dict(N=5,nA=3,nF=2,T=2,nO=0,steps=12,seed=8)):
     query={field:[str(config[k])] for field,k in
            zip(["grid","agents","fruits","types","obst","steps","seed"],
@@ -20,6 +21,7 @@ for config in (dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
     runs=[data["episode"],*data["comparisons"]]
     assert [ep["policy"] for ep in runs]==["grill","grillm","baseline","forager"]
     for py in runs:
+        assert py["steps"] == 100 and len(py["frames"]) == 101
         policy=py["policy"]
         q=dict(config,policy=policy)
         print("Comparing",q)

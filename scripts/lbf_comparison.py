@@ -5,10 +5,8 @@ from pathlib import Path
 import json
 import jax
 import jax.numpy as jnp
-from flax import linen as nn
-from rejax.networks import DiscretePolicy
-from src.algos.models import LSTMEncoder
-from src.environments.lbf.lbf import LBFEnv, LBFEnvState, LBFEnvParams, Action, FRUIT_REWARDS
+from lbf_policy import predict, actions_for
+from src.environments.lbf.lbf import LBFEnv, LBFEnvState, LBFEnvParams, Action, FRUIT_REWARDS, MIN_EPISODE_STEPS
 
 
 class Random:
@@ -31,7 +29,9 @@ def initial_board(N, nA, nF, nO, T, seed, agentCfg=None, **unused):
     for i in range(len(cells)-1, 0, -1):
         j = rng(i+1)
         cells[i], cells[j] = cells[j], cells[i]
-    blocks, locs, cells = cells[:nO], cells[nO:nO+nA], cells[nO+nA:]
+    # Match the previous standard seeds while leaving former block cells open.
+    offset = 25 if (N, nA, nF, nO) == (20, 4, 30, 0) else nO
+    blocks, locs, cells = cells[:nO], cells[offset:offset+nA], cells[offset+nA:]
     types = [rng(T) for _ in range(nF)]
     maximum = sum(levels) if agentCfg else min(7, sum(levels))
     fruit_levels = [1+rng(maximum) for _ in range(nF)]
@@ -63,42 +63,15 @@ def runner(N, nA, nF, T, policy):
     if policy == "forager":
         return jax.jit(lambda state, actions, params:
                        env.step_env(jax.random.PRNGKey(0), state, actions, params)[1:4])
-    actor = DiscretePolicy(6,(64,64),nn.swish)
-    low = DiscretePolicy(6,(32,32),nn.swish)
-    encoder = LSTMEncoder(output_size=10)
     ids = jnp.arange(nA)
     key = jax.random.PRNGKey(0)
 
     def learned(state, memory, draws):
         w = weights()
-        h, c, prev = memory
-        pos = state.agent_locs
-        d = jnp.abs(pos[:,None]-state.fruit_locs).sum(-1)
-        if nF>5:
-            slots = jnp.argsort(d + 1000*state.fruit_consumed,axis=1)[:,:5]
-        else:
-            slots = jnp.tile(jnp.arange(5),(nA,1))
-        fruit = jnp.concatenate([state.fruit_locs,state.fruit_levels[:,None],
-                                 jax.nn.one_hot(state.fruit_types,5)],axis=1)
-        mask = (slots<nF) & ~state.fruit_consumed[slots]
-        fruit_obs = jnp.where(mask[:,:,None],fruit[slots],-1).reshape(nA,40)
-        mate = jnp.argmin(jnp.abs(pos[:,None]-pos).sum(-1)+1000*jnp.eye(nA),axis=1)
-        own = jnp.column_stack((pos,state.agent_levels))
-        obs = jnp.concatenate([fruit_obs,own,own[mate]],axis=1)
-        if policy=="grillm":
-            x = jnp.concatenate([obs,jax.nn.one_hot(prev,6)],axis=1)
-            (c,h),z = encoder.apply(w["encoder"],(c,h),(x[:,None],jnp.zeros((nA,1),bool)))
-            obs = jnp.concatenate([obs,z[:,0]],axis=1)
-        dist = actor.apply(w[policy],obs,method="_action_dist")
-        logits = dist.logits.at[:,:5].set(jnp.where(mask,dist.logits[:,:5],-jnp.inf))
+        logits, (h,c), _ = predict(w, policy, state, memory)
         probs = jax.nn.softmax(logits)
-        goal = jnp.minimum((jnp.cumsum(probs,axis=1)<=draws[:,None]).sum(-1),5)
-        target = slots[ids,jnp.minimum(goal,4)]
-        delta = state.fruit_locs[target]-pos
-        x = jnp.concatenate([jnp.sign(delta),jnp.abs(delta)/8.,
-                             (jnp.abs(delta).sum(-1,keepdims=True)==1)],axis=1)
-        moves = low.apply(w["controller"],x,method="_action_dist").mode()
-        actions = jnp.where(goal==5,0,moves)
+        goals = jnp.minimum((jnp.cumsum(probs,axis=1)<=draws[:,None]).sum(-1), nF)
+        actions = actions_for(w["controller"], state, goals)
         return actions,(h,c,actions)
 
     if policy in ("grill","grillm"):
@@ -123,6 +96,7 @@ def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
         raise ValueError("Unknown comparison policy")
     rng,s = initial_board(N,nA,nF,nO,T,seed,agentCfg)
     tick = runner(N,nA,nF,T,policy)
+    steps = MIN_EPISODE_STEPS  # Fixed comparison horizon, including legacy requests.
     params = LBFEnvParams(max_steps_in_episode=steps,team_reward=True,move_penalty=0.,load_penalty=0.)
     memory = (jnp.zeros((nA,64)),jnp.zeros((nA,64)),jnp.zeros(nA,dtype=int))
     total = 0

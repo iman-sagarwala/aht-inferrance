@@ -48,8 +48,8 @@
     <input id="scrub" type="range" min="0" max="0" value="0">
     <div id="runs"></div>
     <details><summary>About the trial models</summary>
-      <p>GRILL and GRILL-M use locally trained NEW5 and NEW6 goal networks, each trained for 65,536 steps with a shared imitation controller. These are experimental weights, not the paper’s checkpoints.</p>
-      <p>Training used two agents and five fruits on an empty 8×8 grid. On larger tasks each agent sees the nearest teammate and up to five fruit slots. The learned models cannot see blocks directly. Oracle A* can plan around them. All five types have distinct input codes. The learned policies receive collection feedback without the points table.</p>
+      <p>New episodes have no blocks. All robots on a board use the same policy. GRILL and GRILL-M are experimental adaptations trained separately for 153,600 steps each across 1,536 obstacle-free episodes of 100 steps, with four robots on 20x20 boards with 30 fruits.</p>
+      <p>Each robot scores every remaining fruit and can also wait. GRILL-M uses its own history to predict the nearest teammate's action. Both models share an imitation controller that sees the target offset but cannot see blocks directly.</p>
     </details>
   </section>
   <aside>
@@ -69,9 +69,8 @@
       <div class="row"><label for="agents">Number of agents <b id="agents-v">4</b></label><input id="agents" type="range" min="2" max="25" value="4"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">30</b></label><input id="fruits" type="range" min="1" max="100" value="30"></div>
       <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="5"></div>
-      <div class="row"><label for="obst">Blocks <b id="obst-v">25</b></label><input id="obst" type="range" min="0" max="300" value="25"></div>
-      <div class="row"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
-      <div class="row"><label for="steps">Max steps</label><input id="steps" type="number" min="5" max="100" value="30"></div>
+      <div style="display:none"><label for="blockc">Block colour</label><input id="blockc" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
+      <div class="row"><label for="steps">Episode steps</label><input id="steps" type="number" value="100" readonly></div>
       <div class="row"><label for="seed">Seed</label><input id="seed" type="number" min="0" value="0"></div>
     </fieldset>
     <div style="display:flex;gap:8px;align-items:center">
@@ -82,9 +81,9 @@
     <div id="err" role="alert"></div>
   </aside>
 </div>
-<script src="weights.js?v=points1"></script>
-<script src="trial.js?v=strength1"></script>
-<script src="oracle.js?v=strength1"></script>
+<script src="weights.js?v=open100v1"></script>
+<script src="trial.js?v=allfruit1"></script>
+<script src="oracle.js?v=open100"></script>
 <script src="runs.js?v=strength1"></script>
 <script src="comparison.js?v=strength1"></script>
 <script>
@@ -100,15 +99,15 @@
     stop(); $("err").textContent = "";
     try {
       const num = (id, lo, hi) => { const v = Number($(id).value); if (!Number.isInteger(v) || v < lo || v > hi) throw new Error($(id).previousElementSibling ? $(id).previousElementSibling.textContent + " must be " + lo + "-" + hi : id); return v; };
-      const o = { N: num("grid", 3, 50), nA: num("agents", 2, 25), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: num("obst", 0, 300), steps: num("steps", 5, 100), seed: num("seed", 0, 1e9) };
-      if (o.nF + o.nO + o.nA > o.N * o.N) throw new Error("too many fruits and blocks for this grid");
+      const o = { N: num("grid", 3, 50), nA: num("agents", 2, 25), nF: num("fruits", 1, 100), T: num("types", 1, 5), nO: 0, steps: LBF.episodeSteps, seed: num("seed", 0, 1e9) };
+      if (o.nF + o.nO + o.nA > o.N * o.N) throw new Error("too many fruits and agents for this grid");
       const policy = $("policy").value;
       player.load({ ...o, policy });
     } catch (e) { $("err").textContent = e.message; }
   }
 
   $("forage-demo").onclick=()=>{
-    const preset={grid:10,agents:2,fruits:14,types:3,obst:3,steps:60,seed:0};
+    const preset={grid:10,agents:2,fruits:14,types:3,steps:LBF.episodeSteps,seed:0};
     for(const [key,value] of Object.entries(preset)){
       $(key).value=value;
       if($(key+"-v")) $(key+"-v").textContent=value;
@@ -126,7 +125,7 @@
   $("fwd").addEventListener("click", () => { stop(); go(player.frame + 1); });
   $("first").addEventListener("click", () => { stop(); go(0); });
   $("scrub").addEventListener("input", (e) => { stop(); go(Number(e.target.value)); });
-  ["grid", "fruits", "obst", "agents"].forEach((id) => {
+  ["grid", "fruits", "agents"].forEach((id) => {
     const show = () => ($(id + "-v").textContent = $(id).value);
     $(id).addEventListener("input", () => { show(); run(); });
     show();

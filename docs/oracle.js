@@ -2,6 +2,7 @@
 
 // Shared by the simulator and the setup preview. Coordinates are [row, column].
 const LBF = (() => {
+  const episodeSteps = 100;
   const rewards = [1,2,3,4,6]; // apple, orange, pear, mango, plum
   const moves = [[0,0], [-1,0], [1,0], [0,-1], [0,1], [0,0]];
   const actions = ["None", "North", "South", "West", "East", "Load"];
@@ -325,7 +326,7 @@ const LBF = (() => {
     return {locs:next, consumed:collected, decisions, reward};
   }
 
-  function makeEpisode({N,nA,nF,nO,T,steps,seed,agentCfg,policy="oracle"}) {
+  function makeEpisode({N,nA,nF,nO=0,T,steps,seed,agentCfg,policy="oracle"}) {
     let state = seed >>> 0;
     function random(n) {
       state = (state+0x6D2B79F5) >>> 0;
@@ -339,7 +340,10 @@ const LBF = (() => {
       const j=random(i+1);
       [cells[i],cells[j]]=[cells[j],cells[i]];
     }
-    const blocks=cells.splice(0,nO), locs=cells.splice(0,nA);
+    // Keep the previous standard seed layouts when removing the 25 blocks.
+    const paired = N===20 && nA===4 && nF===30 && nO===0;
+    const blocks=cells.splice(0,paired ? 25 : nO).slice(0,nO);
+    const locs=cells.splice(0,nA);
     const fTypes=Array.from({length:nF},()=>random(T));
     const total=levels.reduce((s,v)=>s+v,0);
     const fruit_rewards=fTypes.map(t=>rewards[t]);
@@ -351,14 +355,14 @@ const LBF = (() => {
     }
     const frames=[{locs,consumed:Array(nF).fill(false),ret:0}];
     const board={N,levels,blocks,fLocs,fLevels,fTypes,policy,memory:[]};
-    for (let t=0;t<steps;t++) {
+    for (let t=0;t<episodeSteps;t++) {
       const prev=frames[t];
       if(policy==="forager") prev.foragerAudit=[];
       const result=step({...board,locs:prev.locs,consumed:prev.consumed,audit:prev.foragerAudit},random);
       prev.decisions=result.decisions;
       frames.push({locs:result.locs, consumed:result.consumed, ret:prev.ret+result.reward,
         action:result.decisions[0].action, mate_action:result.decisions[1].action});
-      if (result.consumed.every(Boolean)) break;
+
     }
     return {
       meta:{grid_size:N,n_fruits:nF,fruit_names:["apple","orange","pear","mango","plum"].slice(0,T),action_names:actions},
@@ -366,6 +370,6 @@ const LBF = (() => {
         agent_levels:levels,blocks,fruit_locs:fLocs,fruit_types:fTypes,fruit_levels:fLevels,frames}
     };
   }
-  return {step,makeEpisode,rewards};
+  return {step,makeEpisode,rewards,episodeSteps};
 })();
 if (typeof module !== "undefined") module.exports = LBF;

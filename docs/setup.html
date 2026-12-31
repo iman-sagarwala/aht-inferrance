@@ -61,8 +61,8 @@
     <input id="scrub" type="range" min="0" max="0" value="0">
     <div id="runs"></div>
     <details><summary>About the trial models</summary>
-      <p>GRILL and GRILL-M use locally trained NEW5 and NEW6 goal networks, each trained for 65,536 steps with a shared imitation controller. These are experimental weights, not the paper’s checkpoints.</p>
-      <p>Training used two agents and five fruits on an empty 8×8 grid. On larger tasks each agent sees the nearest teammate and up to five fruit slots. The learned models cannot see blocks directly. Oracle A* can plan around them. All five types have distinct input codes. The learned policies receive collection feedback without the points table.</p>
+      <p>New episodes have no blocks. All robots on a board use the same policy. GRILL and GRILL-M are experimental adaptations trained separately for 153,600 steps each across 1,536 obstacle-free episodes of 100 steps, with four robots on 20x20 boards with 30 fruits.</p>
+      <p>Each robot scores every remaining fruit and can also wait. GRILL-M uses its own history to predict the nearest teammate's action. Both models share an imitation controller that sees the target offset but cannot see blocks directly.</p>
     </details>
   </section>
   <aside>
@@ -82,15 +82,14 @@
       <div class="row"><label for="agents">Number of agents <b id="agents-v">4</b></label><input id="agents" type="range" min="2" max="25" value="4"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">30</b></label><input id="fruits" type="range" min="1" max="100" value="30"></div>
       <div class="row"><label for="types">Fruit types</label><input id="types" type="number" min="1" max="5" value="5"></div>
-      <div class="row"><label for="obst">Blocks <b id="obst-v">25</b></label><input id="obst" type="range" min="0" max="300" value="25"></div>
-      <div class="row"><label for="blockc">Block colour</label><input id="blockc" class="cfg-draw" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
-      <div class="row"><label for="steps">Max steps</label><input id="steps" class="cfg-run" type="number" min="5" max="300" value="30"></div>
+      <div style="display:none"><label for="blockc">Block colour</label><input id="blockc" class="cfg-draw" type="color" value="#7a5230" style="width:110px;height:30px;padding:0"></div>
+      <div class="row"><label for="steps">Episode steps</label><input id="steps" class="cfg-run" type="number" value="100" readonly></div>
       <div class="row"><label for="seed">Preview seed</label><input id="seed" class="cfg-run" type="number" min="0" value="0"></div>
     </fieldset>
     <fieldset>
       <legend>Training export only</legend>
-      <div class="row"><label for="learned">Learned agents <b id="learned-v">1</b></label><input id="learned" type="range" min="1" max="4" value="1"></div>
-      <div class="hint" style="margin:2px 0 6px">The first K agents are learned, the rest scripted (the heuristic teammate).</div>
+      <div class="row"><label for="learned">Learned agents <b id="learned-v">4</b></label><input id="learned" type="range" min="1" max="4" value="4"></div>
+      <div class="hint" style="margin:2px 0 6px">These roles apply only to the legacy JSON export. Every robot in the preview and comparison trainer uses its board’s policy.</div>
       <div class="row"><label for="fromc">Scripted: from centre</label><input id="fromc" class="cfg-run" type="checkbox" checked></div>
       <div class="row"><label for="awarel">Scripted: aware of level</label><input id="awarel" class="cfg-run" type="checkbox"></div>
       <div class="row"><label for="awarep">Scripted: aware of prefs</label><input id="awarep" class="cfg-run" type="checkbox" checked></div>
@@ -116,7 +115,7 @@
     <legend>Agents</legend>
     <p class="hint">Only the level affects the comparison preview. Roles and preferences are export-only. "Random prefs" draws a fresh preference pattern for that agent each episode instead of using the ticked fruits. Levels decide how much an agent adds towards collecting a fruit.</p>
     <table class="agents-table">
-      <thead><tr><th>#</th><th>Role</th><th>Level</th><th>Likes</th><th>Random prefs</th></tr></thead>
+      <thead><tr><th>#</th><th>Export role</th><th>Level</th><th>Likes</th><th>Random prefs</th></tr></thead>
       <tbody id="agent-rows"></tbody>
     </table>
   </fieldset>
@@ -130,9 +129,9 @@
     <ul id="compat"></ul>
   </fieldset>
 </div>
-<script src="weights.js?v=points1"></script>
-<script src="trial.js?v=strength1"></script>
-<script src="oracle.js?v=strength1"></script>
+<script src="weights.js?v=open100v1"></script>
+<script src="trial.js?v=allfruit1"></script>
+<script src="oracle.js?v=open100"></script>
 <script src="runs.js?v=strength1"></script>
 <script src="comparison.js?v=strength1"></script>
 <script>
@@ -146,7 +145,7 @@
 
   // ---------- setup state (saved in this browser) ----------
   const KEY = "lbf_setup_v1";
-  const SAVE_IDS = ["grid", "agents", "fruits", "types", "obst", "blockc", "steps", "seed", "learned", "algo", "timesteps", "nseeds", "evaleps", "shared", "fromc", "awarel", "awarep"];
+  const SAVE_IDS = ["grid", "agents", "fruits", "types", "blockc", "steps", "seed", "learned", "algo", "timesteps", "nseeds", "evaleps", "shared", "fromc", "awarel", "awarep"];
   const MAXA = 25;
   const agentsState = Array.from({ length: MAXA }, () => ({ level: 1, prefs: [1, 1, 0, 0, 0], random: false }));
   const getv = (id) => ($(id).type === "checkbox" ? $(id).checked : $(id).value);
@@ -157,6 +156,7 @@
     try {
       const st = JSON.parse(localStorage.getItem(KEY) || "null"); if (!st) return;
       SAVE_IDS.forEach((id) => { if (st.v && id in st.v) { if ($(id).type === "checkbox") $(id).checked = !!st.v[id]; else $(id).value = st.v[id]; } });
+      $("steps").value = LBF.episodeSteps;
       (st.agents || []).slice(0, MAXA).forEach((a, i) => Object.assign(agentsState[i], a));
     } catch (e) {}
   }
@@ -198,9 +198,9 @@
       return v;
     };
     const N = num("grid", 3, 50), nA = num("agents", 2, MAXA), nF = num("fruits", 1, 100), T = num("types", 1, 5);
-    const nO = num("obst", 0, 300), steps = num("steps", 5, 300), seed = num("seed", 0, 1e9);
+    const nO = 0, steps = LBF.episodeSteps, seed = num("seed", 0, 1e9);
     const nL = Math.min(num("learned", 1, MAXA), nA);
-    if (nF + nO + nA > N * N) throw new Error("too many fruits, blocks and agents for this grid");
+    if (nF + nO + nA > N * N) throw new Error("too many fruits and agents for this grid");
     const agentCfg = Array.from({ length: nA }, (_, a) => ({
       index: a, role: a < nL ? "learned" : "scripted", level: agentsState[a].level,
       prefs: agentsState[a].prefs.slice(0, T), random: agentsState[a].random,
@@ -226,8 +226,8 @@
 
   function compat(c) {
     const out = [];
-    if (c.nL > 1) out.push("More than one learned agent: scripts/train.py trains a single learner (agent 0). Multi-learner training is not implemented.");
-    if (c.nA !== 2) out.push("Agent count " + c.nA + ": the comparison supports multiple players, but the training model observes only one teammate.");
+    if (c.nL > 1) out.push("More than one learned agent: scripts/train.py trains a single learner (agent 0). The comparison trainer separately trains all four robots with shared weights.");
+    if (c.nA !== 2) out.push("Agent count " + c.nA + ": the comparison supports multiple players, but the legacy trainer assumes one teammate.");
     if (c.agentCfg.some((a) => a.level !== 1)) out.push("Agent levels above 1: the Python environment samples levels instead of reading the table.");
     if (c.agentCfg[0].random) out.push("Random prefs for agent 0: the learner's type is fixed by learner_agent_type.");
     if (c.agentCfg.slice(1).some((a) => !a.random)) out.push("Explicit preferences for agents 1+: teammate types are sampled from npc_type_dist, not set per agent.");
@@ -260,7 +260,7 @@
   const changedOut = () => { save(); updateOutput(); };
 
   // ---------- wiring ----------
-  ["grid", "fruits", "obst", "agents", "learned"].forEach((id) => {
+  ["grid", "fruits", "agents", "learned"].forEach((id) => {
     const show = () => ($(id + "-v").textContent = $(id).value);
     $(id).addEventListener("input", () => {
       if (id === "agents") {
@@ -300,7 +300,7 @@
   restore();
   $("learned").max = $("agents").value;
   if (Number($("learned").value) > Number($("agents").value)) $("learned").value = $("agents").value;
-  ["grid", "fruits", "obst", "agents", "learned"].forEach((id) => ($(id + "-v").textContent = $(id).value));
+  ["grid", "fruits", "agents", "learned"].forEach((id) => ($(id + "-v").textContent = $(id).value));
   buildTable();
   Promise.all(ALL.concat("agent").map((n) => new Promise((ok, bad) => {
     const i = new Image(); i.onload = () => { icons[n] = i; ok(); }; i.onerror = () => bad(new Error(n)); i.src = "icons/" + n + ".png";
