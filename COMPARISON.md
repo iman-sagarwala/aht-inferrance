@@ -7,9 +7,7 @@ Saved runs, saved setup overrides and the separate Forager demo retain their own
 
 Open the simulator or setup page and use the first board selector to choose
 GRILL or Original Oracle. The other runs on board three. Board two runs GRILL-M.
-Board four runs Forager. Each agent sees three cells along each axis, including
-diagonals, and uses bidirectional A* within this area. Every turn it compares reachable cardinal loading cells for each eligible fruit. Equal-length approaches use north, south, west, east order. It counts visible
-strength. Each robot tries the nearest reachable unfamiliar fruit type first.
+Board four runs Forager. Each agent sees the whole board and uses bidirectional A* to reach fruit. The colored squares show which teammates count toward estimated strength. Every turn it compares reachable cardinal loading cells for each eligible fruit. Equal-length approaches use north, south, west, east order. It estimates available strength from itself and teammates within three cells of itself, including diagonals. Each robot tries the nearest reachable unfamiliar fruit type first.
 For familiar types, it divides learned mean points by walking time plus
 one loading step. It replans every step. After five failed loads it skips
 that fruit for five steps. Without a candidate it walks straight until blocked
@@ -23,6 +21,22 @@ Each board controls all its agents with one policy. Play, Step and the slider
 share a clock. A board that finishes early stays on its final frame.
 Save full run stores all five trajectories locally. Pre-comparison recordings
 still replay as a single board.
+
+## Full-board Forager evaluation
+
+Run `node tests/lbf_visibility.cjs` to reproduce the [50 matched seeds](tests/visibility50.csv).
+Scores are mean team points over 100 steps on the default obstacle-free board.
+The ability radius is fixed at three and independent of sight.
+
+| Policy | Mean points |
+| --- | ---: |
+| Bidirectional A* Oracle | 77.96 |
+| Forager (full sight, radius-3 ability) | 53.36 |
+| Forager (radius-3 sight and ability) | 50.32 |
+| GRILL | 47.76 |
+| GRILL-M | 47.32 |
+| Forager (full sight and global ability estimate) | 27.26 |
+| Original Oracle | 23.82 |
 
 ## Board five — Oracle with bidirectional A*
 
@@ -42,7 +56,7 @@ is greedy and does not optimize the full episode.
 
 Run `node tests/lbf_dispatch.cjs` to check 1,000 bidirectional routes against
 breadth-first search and evaluate [the same ten seeds](tests/dispatch10.csv).
-Mean 100-step team points on seeds 0–9 were 73.4 for dispatch, 48.3 for
+Before unrestricted Forager sight, mean 100-step team points on seeds 0–9 were 73.4 for dispatch, 48.3 for
 Forager, 46.4 for GRILL, 43.8 for GRILL-M and 26.6 for Original Oracle.
 The [regular A* run](tests/dispatch10_regular.csv) averaged 47.2 for Forager.
 With bidirectional A*, Forager scored higher on five seeds and lower on five.

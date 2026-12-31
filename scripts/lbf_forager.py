@@ -1,4 +1,4 @@
-"""Online fruit estimates for the three-cell Forager comparison."""
+"""Online fruit estimates for the full-board Forager with local teammate support."""
 from collections import Counter
 from lbf_paths import advance, distance, neighbors, bi_path
 
@@ -19,7 +19,8 @@ def loading_path(size, start, fruit, free):
 
 
 class Forager:
-    radius = 3
+    radius = None  # None means unrestricted sight.
+    support_radius = 3
 
     def __init__(self, i):
         self.i = i
@@ -40,10 +41,13 @@ class Forager:
         if self.wait >= 5:
             self.retry[self.last] = self.time + 5
 
-        def sees(p):
-            return max(abs(p[0]-pos[0]), abs(p[1]-pos[1])) <= self.radius
+        sight = size-1 if self.radius is None else self.radius
 
-        ability = sum(level for p, level in zip(locs, levels) if sees(p))
+        def sees(p):
+            return max(abs(p[0]-pos[0]), abs(p[1]-pos[1])) <= sight
+
+        ability = sum(level for (y, x), level in zip(locs, levels)
+                      if max(abs(y-pos[0]), abs(x-pos[1])) <= self.support_radius)
         visible = [i for i, p in enumerate(fruits) if not consumed[i] and sees(p)]
         blocked = {p for p in blocks+locs if sees(p)} | {fruits[i] for i in visible}
 

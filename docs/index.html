@@ -64,7 +64,7 @@
       <div style="font-size:13px;color:#435460">Board 2 runs GRILL-M. Oracle A* circles mark 5 cells from each robot. Matching shading includes visible diagonal corners.</div>
       -->
 
-      <div style="font-size:13px;color:#435460">Board 5 reranks achievable fruits every step by points, then time to collect using bidirectional A*. Board 2 runs GRILL-M. On board 4, Foragers use local bidirectional A* and try unfamiliar types first, then compare learned points per step. Boards 1 and 3 swap when you change the first policy. Each sight outline matches its robot’s ID color. Adjacent robots must load together with enough combined ability to collect a fruit in one step.</div>
+      <div style="font-size:13px;color:#435460">Board 5 reranks achievable fruits every step by points, then time to collect using bidirectional A*. Board 2 runs GRILL-M. On board 4, Foragers see the whole board, count teammates within three cells including diagonals, use bidirectional A* and try unfamiliar types first, then compare learned points per step. Boards 1 and 3 swap when you change the first policy. Each ability outline matches its robot’s ID color. Adjacent robots must load together with enough combined ability to collect a fruit in one step.</div>
       <div class="row"><label for="grid">Grid size <b id="grid-v">20</b></label><input id="grid" type="range" min="3" max="50" value="20"></div>
       <div class="row"><label for="agents">Number of agents <b id="agents-v">4</b></label><input id="agents" type="range" min="2" max="25" value="4"></div>
       <div class="row"><label for="fruits">Fruits <b id="fruits-v">30</b></label><input id="fruits" type="range" min="1" max="100" value="30"></div>
@@ -83,9 +83,9 @@
 </div>
 <script src="weights.js?v=open100v1"></script>
 <script src="trial.js?v=allfruit1"></script>
-<script src="oracle.js?v=bidirectional2"></script>
+<script src="oracle.js?v=fullsupport3"></script>
 <script src="runs.js?v=strength1"></script>
-<script src="comparison.js?v=dispatch1"></script>
+<script src="comparison.js?v=fullsupport3"></script>
 <script>
 (function () {
   "use strict";

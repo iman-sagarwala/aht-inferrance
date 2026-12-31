@@ -55,7 +55,7 @@ function comparisonPlayer(icons) {
     const sightColor=i=>["#075da8","#ad3d12","#713db2","#007561"][i] ?? ("hsl("+((i*137.5)%360)+",75%,34%)");
     if(ep.policy==="forager"){
       c.save();
-      const radius=ep.radius??5; // Older Forager recordings used five cells.
+      const radius=ep.supportRadius??ep.radius??5; // Older Forager recordings used five cells.
       const width=(2*radius+1)*100;
       frame.locs.forEach(([y,x],i)=>{
         c.fillStyle=sightColor(i);
@@ -74,9 +74,9 @@ function comparisonPlayer(icons) {
     c.stroke();
     c.fillStyle=colour||$("blockc").value;
     for(const [y,x] of ep.blocks||[]) c.fillRect(x*100+4,y*100+4,92,92);
-    // Trace the visible cells above the grid, including the clipped board edges.
+    // Trace the ability estimate area (sight for legacy runs) above the grid, including the clipped board edges.
     if(ep.policy==="forager"){
-      const r=ep.radius??5;
+      const r=ep.supportRadius??ep.radius??5;
       c.save();
       c.lineWidth=8;
       frame.locs.forEach(([y,x],i)=>{
@@ -138,7 +138,9 @@ function comparisonPlayer(icons) {
     panel.querySelector("strong").textContent=policyLabels[ep.policy]||ep.policy;
     if(ep.policy==="forager"){
       const r=ep.radius??5, span=2*r+1;
-      panel.querySelector("strong").textContent+=" · Radius "+r+" ("+span+"×"+span+")";
+      panel.querySelector("strong").textContent+=ep.fullVisibility
+        ? " · Full sight · Ability radius "+ep.supportRadius
+        : " · Radius "+r+" ("+span+"×"+span+")";
     }
     panel.querySelector("header span").textContent="Reward "+frame.ret+" / "+ep.max_reward;
     panel.querySelector(".totals").textContent=frame.consumed.filter(Boolean).length+" of "+meta.n_fruits+
@@ -250,7 +252,7 @@ function comparisonPlayer(icons) {
     }
     const audit=frame.foragerAudit?.[a];
     if(audit){
-      line("small","Visible strength "+audit.ability+" · Own "+ep.agent_levels[a]+
+      line("small",(audit.supportRadius==null?"Visible strength ":"Strength within radius "+audit.supportRadius+" = ")+audit.ability+" · Own "+ep.agent_levels[a]+
         (audit.excluded.length?" · Skipped "+audit.excluded.map(([i,why])=>fruit(i)+" ("+why+")").join(", "):""));
     }
     const [y,x]=frame.locs[a];

@@ -141,7 +141,9 @@ def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
             break
     return dict(meta=dict(grid_size=N,n_fruits=nF,fruit_names=["apple","orange","pear","mango","plum"][:T],
                           action_names=[a.name.capitalize() for a in Action]),
-                episode=dict(**({"radius": Forager.radius} if policy == "forager" else {}),
+                episode=dict(**({"radius": N-1 if Forager.radius is None else Forager.radius,
+                                "fullVisibility": Forager.radius is None,
+                                "supportRadius": Forager.support_radius} if policy == "forager" else {}),
                              seed=seed,steps=len(frames)-1,policy=policy,frames=frames,
                              max_reward=float(s.max_available_reward),
                              fruit_rewards=[FRUIT_REWARDS[t] for t in s.fruit_types.tolist()],

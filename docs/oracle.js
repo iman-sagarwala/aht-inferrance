@@ -366,9 +366,9 @@ const LBF = (() => {
   }
 
   // Private, episode-local observations. Only the collection callback sees payouts.
-  const forageRadius=3;
+  const forageRadius=3, defaultSupportRadius=3;
   function forage(s,a) {
-    const pos=s.locs[a], radius=forageRadius;
+    const pos=s.locs[a], radius=s.fullVisibility===false ? forageRadius : s.N-1;
     const sees=([y,x])=>Math.max(Math.abs(y-pos[0]),Math.abs(x-pos[1]))<=radius;
     const m=s.memory[a] ||= {heading:[4,2,3,1][a%4],stats:{},visits:{},wait:0,last:-1,time:0,retry:{}};
     m.time++;
@@ -377,18 +377,20 @@ const LBF = (() => {
     m.visits[here]=(m.visits[here]||0)+1;
     const blocked=new Set([...s.blocks,...s.locs].filter(sees).map(p=>id(p,s.N)));
     // Bound paths to observed cells, even if a shorter detour exists outside.
-    for(let i=-radius;i<=radius;i++) for(const sign of [-1,1]){
+    if(radius<s.N-1) for(let i=-radius;i<=radius;i++) for(const sign of [-1,1]){
       const j=sign*(radius+1);
       for(const p of [[pos[0]+i,pos[1]+j],[pos[0]+j,pos[1]+i]])
         if(p.every(v=>v>=0 && v<s.N)) blocked.add(id(p,s.N));
     }
-    const ability=s.locs.reduce((sum,p,i)=>sum+(sees(p)?s.levels[i]:0),0);
+    const supportRadius=s.supportRadius ?? defaultSupportRadius;
+    const ability=s.locs.reduce((sum,[y,x],i)=>
+      sum+(Math.max(Math.abs(y-pos[0]),Math.abs(x-pos[1]))<=supportRadius?s.levels[i]:0),0);
     const visible=[];
     s.fLocs.forEach((p,i)=>{
       if(!s.consumed[i] && sees(p)){visible.push(i);blocked.add(id(p,s.N));}
     });
     const candidates=[], excluded=[];
-    if(s.audit) s.audit[a]={ability,excluded};
+    if(s.audit) s.audit[a]={ability,supportRadius,excluded};
     for(const i of visible){
       if(s.fLevels[i]>ability){excluded.push([i,"needs "+s.fLevels[i]]); continue;}
       if(m.retry[i]>m.time){excluded.push([i,"retry in "+(m.retry[i]-m.time)]); continue;}
@@ -460,7 +462,7 @@ const LBF = (() => {
     return {locs:next, consumed:collected, decisions, reward};
   }
 
-  function makeEpisode({N,nA,nF,nO=0,T,steps,seed,agentCfg,policy="oracle"}) {
+  function makeEpisode({N,nA,nF,nO=0,T,steps,seed,agentCfg,policy="oracle",fullVisibility=true,supportRadius=defaultSupportRadius}) {
     let state = seed >>> 0;
     function random(n) {
       state = (state+0x6D2B79F5) >>> 0;
@@ -488,7 +490,7 @@ const LBF = (() => {
       fLocs.push(cells.splice(Math.max(0,k),1)[0]);
     }
     const frames=[{locs,consumed:Array(nF).fill(false),ret:0}];
-    const board={N,levels,blocks,fLocs,fLevels,fTypes,policy,memory:[]};
+    const board={N,levels,blocks,fLocs,fLevels,fTypes,policy,fullVisibility,supportRadius,memory:[]};
     for (let t=0;t<episodeSteps;t++) {
       const prev=frames[t];
       if(policy==="forager") prev.foragerAudit=[];
@@ -500,7 +502,7 @@ const LBF = (() => {
     }
     return {
       meta:{grid_size:N,n_fruits:nF,fruit_names:["apple","orange","pear","mango","plum"].slice(0,T),action_names:actions},
-      episode:{seed,policy,...(policy==="forager"?{radius:forageRadius}:{}),steps:frames.length-1,fruit_rewards,max_reward:fruit_rewards.reduce((s,v)=>s+v,0),
+      episode:{seed,policy,...(policy==="forager"?{radius:fullVisibility?N-1:forageRadius,fullVisibility,supportRadius}:{}),steps:frames.length-1,fruit_rewards,max_reward:fruit_rewards.reduce((s,v)=>s+v,0),
         agent_levels:levels,blocks,fruit_locs:fLocs,fruit_types:fTypes,fruit_levels:fLevels,frames}
     };
   }

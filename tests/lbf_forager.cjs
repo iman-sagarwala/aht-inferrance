@@ -17,22 +17,34 @@ assert.equal(warm.target,1);
 assert.equal(warm.mode,"points/step");
 assert.deepEqual(warm.known,[[0,1,1],[3,4,1]]);
 assert.equal(tick([[3,3]],[2],{memory:[]}).decisions[0].target,0);
-assert.equal(tick([[2,6]],[2],{memory:[]}).decisions[0].target,-1);
+assert.equal(tick([[2,6]],[2],{memory:[],fullVisibility:false}).decisions[0].target,-1);
 // A wall across the full sight window cannot be bypassed using hidden cells.
+assert.equal(tick([[0,0]],[2],{memory:[]}).decisions[0].target,0);
 const wall = Array.from({length:7},(_,i)=>[3+i,7]);
-assert.equal(tick([[6,9]],[1],{memory:[],blocks:wall}).decisions[0].target,-1);
+assert.equal(tick([[6,9]],[1],{memory:[],fullVisibility:false,blocks:wall}).decisions[0].target,-1);
 // Open a gap and close it again. Replan on each tick from the current view.
 const replanning=[];
-const gap=blocks=>tick([[6,9]],[1],{memory:replanning,blocks}).decisions[0];
+const gap=blocks=>tick([[6,9]],[1],{memory:replanning,fullVisibility:false,blocks}).decisions[0];
 assert.equal(gap(wall.slice(1)).action,1);
 assert.equal(gap(wall.slice(0,-1)).action,2);
 assert.equal(gap(wall).target,-1);
 const shared = [];
-tick([[6,7]],[4],{memory:shared,locs:[[6,6],[6,8]],fLevels:[3]});
+// Opposite sides are two cells apart. A diagonal teammate is one cell away.
+const opposite=tick([[6,7]],[4],{memory:[],locs:[[6,6],[6,8]],fLevels:[3]});
+assert.equal(opposite.reward,6);
+for(const fullVisibility of [false,true]){
+  for(const delta of [3,4]){
+    const result=tick([[6,7]],[4],{memory:[],fullVisibility,locs:[[6,6],[6+delta,6+delta]],fLevels:[3]});
+    assert.equal(result.decisions[0].target,delta===3?0:-1);
+    assert.equal(result.reward,0);
+  }
+}
+assert.equal(tick([[6,7]],[4],{memory:shared,locs:[[6,6],[5,7]],fLevels:[3]}).reward,6);
+assert.equal(tick([[6,9]],[4],{memory:[],locs:[[6,6],[5,6]],fLevels:[3]}).decisions[0].target,0);
 for (const m of shared) assert.deepEqual(m.stats[4],[6,1]);
 const travel=[];
 for(let x=9;x<=14;x++){
-  const move=tick([[0,0]],[1],{memory:travel,locs:[[6,x],[14,0]]});
+  const move=tick([[0,0]],[1],{memory:travel,fullVisibility:false,locs:[[6,x],[14,0]]});
   assert.equal(move.decisions[0].action,x===14?2:4);
 }
 // Eastbound, with west open. Prefer a legal quarter turn even if visited.
@@ -63,7 +75,7 @@ assert.equal(tick([],[],{memory:turnMemory}).decisions[0].action,4);
 assert.equal(tick([[6,4]],[3],{memory:turnMemory}).decisions[0].action,3);
 assert.equal(tick(fruits,[0,4]).decisions[0].target,1);
 const failMemory=[];
-const failed=()=>tick(fruits,[1,2],{memory:failMemory,locs:[[6,6],[4,5]],fLevels:[3,1]});
+const failed=()=>tick(fruits,[1,2],{memory:failMemory,locs:[[6,6],[5,5]],fLevels:[3,1]});
 for(let i=0;i<5;i++){
   const result=failed();
   assert.equal(result.decisions[0].action,5);

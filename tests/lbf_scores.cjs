@@ -17,20 +17,20 @@ for (let seed = 0; seed < seeds; seed++) {
   let board;
   const scores = [seed];
   for (const policy of Object.keys(totals)) {
-    const {frames, steps, policy: selected, radius, ...init} = sim.makeEpisode({
+    const {frames, steps, policy: selected, radius, fullVisibility, supportRadius, ...init} = sim.makeEpisode({
       ...boardConfig, T: 5, steps: 100, seed, policy
     }).episode;
     assert.equal(steps, 100);
     assert.deepEqual(init.blocks, []);
     if (boardConfig.N === 20) {
       const original = sim.makeEpisode({...boardConfig, nO:25, T:5, seed, policy}).episode;
-      const {frames: oldFrames, blocks, steps: oldSteps, policy: oldPolicy, radius: oldRadius, ...oldInit} = original;
-      assert.equal(oldRadius,radius); assert.equal(blocks.length,25);
+      const {frames: oldFrames, blocks, steps: oldSteps, policy: oldPolicy, radius: oldRadius, fullVisibility: oldFull, supportRadius: oldSupport, ...oldInit} = original;
+      assert.equal(oldFull,fullVisibility); assert.equal(oldSupport,supportRadius); assert.equal(oldRadius,radius); assert.equal(blocks.length,25);
       assert.deepEqual({...oldInit, blocks:[]}, init);
       assert.deepEqual(oldFrames[0].locs,frames[0].locs);
       previous[policy] += oldFrames.at(-1).ret;
     }
-    assert.equal(selected, policy); if (policy==="forager") assert.equal(radius,3);
+    assert.equal(selected, policy); if (policy==="forager") assert.deepEqual([fullVisibility,radius,supportRadius],[true,boardConfig.N-1,3]);
     const scenario = [init, frames[0].locs];
     board ??= scenario;
     assert.deepEqual(board, scenario);
