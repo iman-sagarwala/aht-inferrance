@@ -1,5 +1,5 @@
 "use strict";
-const policyLabels = {forager:"Forager", grill:"GRILL", grillm:"GRILL-M", grillm_astar:"GRILL-M + A*", oracle:"Oracle A*", baseline:"Original Oracle"};
+const policyLabels = {dispatch:"Oracle · Bidirectional A*", forager:"Forager", grill:"GRILL", grillm:"GRILL-M", grillm_astar:"GRILL-M + A*", oracle:"Oracle A*", baseline:"Original Oracle"};
 
 function comparisonPlayer(icons) {
   const $ = id => document.getElementById(id);
@@ -161,6 +161,7 @@ function comparisonPlayer(icons) {
       if (d.target<0) return "Agent "+i+" · "+action+(ep.policy.startsWith("grill")?" · idle":" · no target");
       let extra=d.pathSteps===undefined?"":d.pathSteps===null?" ? blocked":" ? A* "+d.pathSteps+" steps";
       if(d.ability!==undefined) extra=" · ability "+d.ability+(ep.policy==="oracle"?" · A* ":" · midpoint ")+d.distance;
+      if(d.eta!==undefined) extra=" · team "+d.ability+" · ETA "+d.eta+" steps";
       const t=d.target, points=ep.fruit_rewards?.[t] ?? ep.fruit_levels[t];
       return "Agent "+i+" · "+action+" → "+meta.fruit_names[ep.fruit_types[t]]+
         " ["+ep.fruit_locs[t].join(", ")+"] · +"+points+" pts · "+(frame.progress?"work left "+(ep.fruit_levels[t]-frame.progress[t]):"needs "+ep.fruit_levels[t])+extra;
@@ -322,7 +323,7 @@ function comparisonPlayer(icons) {
   function load(cfg) {
     const data=LBF.makeEpisode(cfg);
     const other=cfg.policy==="baseline"?"grill":"baseline";
-    data.comparisons=["grillm",other,"forager"].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
+    data.comparisons=["grillm",other,"forager","dispatch"].map(policy=>LBF.makeEpisode({...cfg,policy}).episode);
     library.live(data,()=>liveFrame);
     show(data,0,false);
   }

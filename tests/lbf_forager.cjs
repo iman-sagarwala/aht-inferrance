@@ -18,6 +18,15 @@ assert.equal(warm.mode,"points/step");
 assert.deepEqual(warm.known,[[0,1,1],[3,4,1]]);
 assert.equal(tick([[3,3]],[2],{memory:[]}).decisions[0].target,0);
 assert.equal(tick([[2,6]],[2],{memory:[]}).decisions[0].target,-1);
+// A wall across the full sight window cannot be bypassed using hidden cells.
+const wall = Array.from({length:7},(_,i)=>[3+i,7]);
+assert.equal(tick([[6,9]],[1],{memory:[],blocks:wall}).decisions[0].target,-1);
+// Open a gap and close it again. Replan on each tick from the current view.
+const replanning=[];
+const gap=blocks=>tick([[6,9]],[1],{memory:replanning,blocks}).decisions[0];
+assert.equal(gap(wall.slice(1)).action,1);
+assert.equal(gap(wall.slice(0,-1)).action,2);
+assert.equal(gap(wall).target,-1);
 const shared = [];
 tick([[6,7]],[4],{memory:shared,locs:[[6,6],[6,8]],fLevels:[3]});
 for (const m of shared) assert.deepEqual(m.stats[4],[6,1]);

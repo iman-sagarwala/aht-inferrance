@@ -38,6 +38,139 @@ const LBF = (() => {
     return {distance:Infinity, action:0};
   }
 
+  // Balanced bidirectional A* to one specific loading cell. The two
+  // potentials cancel at a meeting cell, so the sum of the minimum keys
+  // bounds the remaining alternatives. Keys are doubled to avoid fractions.
+  function biPath(n,start,goal,blocked) {
+    const size=n*n, source=id(start,n), dest=id(goal,n);
+    if(source===dest) return {distance:0,action:5};
+    if(blocked.has(dest)) return null;
+    const cost=[new Map(),new Map()], queues=[[],[]], first=new Map();
+    let distance=Infinity, action=0;
+    function put(side,cell,g) {
+      const y=Math.floor(cell/n), x=cell%n;
+      const h=Math.abs(y-goal[0])+Math.abs(x-goal[1])-Math.abs(y-start[0])-Math.abs(x-start[1]);
+      const key=2*g+(side?-h:h), priority=key*size+cell;
+      const q=queues[side];
+      let lo=0,hi=q.length;
+      while(lo<hi) {
+        const mid=(lo+hi)>>1;
+        if(q[mid].priority>priority) lo=mid+1; else hi=mid;
+      }
+      q.splice(lo,0,{cell,g,key,priority});
+      cost[side].set(cell,g);
+    }
+    put(0,source,0);
+    put(1,dest,0);
+    let side=0;
+    while(queues[0].length && queues[1].length) {
+      if(queues[0].at(-1).key+queues[1].at(-1).key>=2*distance) break;
+      const {cell,g}=queues[side].pop();
+      if(cost[side].get(cell)!==g) continue;
+      const r=Math.floor(cell/n), c=cell%n;
+      for(let a=1;a<=4;a++) {
+        const y=r+moves[a][0],x=c+moves[a][1],next=y*n+x;
+        if(x<0||x>=n||y<0||y>=n||blocked.has(next)||cost[side].get(next)<=g+1) continue;
+        if(!side) first.set(next,g?first.get(cell):a);
+        put(side,next,g+1);
+        const other=cost[1-side].get(next);
+        if(other!==undefined && g+1+other<distance) {
+          distance=g+1+other;
+          action=first.get(next);
+        }
+      }
+      side=1-side;
+    }
+    return Number.isFinite(distance)?{distance,action}:null;
+  }
+
+  // Search visible cardinal loading cells in the same order as Python.
+  function loadingPath(n,start,fruit,blocked) {
+    if(manhattan(start,fruit)===1) return {distance:0,action:5};
+    let best=null;
+    for(const [dy,dx] of moves.slice(1,5)) {
+      const cell=[fruit[0]+dy,fruit[1]+dx];
+      if(cell.some(v=>v<0||v>=n) || (best && manhattan(start,cell)>=best.distance)) continue;
+      const path=biPath(n,start,cell,blocked);
+      if(path && (!best || path.distance<best.distance)) best=path;
+    }
+    return best;
+  }
+
+  function dispatch(s,blocked) {
+    const {N,locs,levels,fLocs,fLevels,fTypes,consumed}=s;
+    const out=locs.map(()=>({target:-1,action:0}));
+    const available=new Set(locs.map((_,i)=>i)), reserved=new Set(), nextCells=new Set();
+    const paths=locs.map(()=>new Map());
+    const tasks=[];
+    fLocs.forEach(([r,c],i)=>{
+      if(consumed[i]) return;
+      const sides=[];
+      for(const [dy,dx] of moves.slice(1,5)) {
+        const y=r+dy,x=c+dx;
+        if(y>=0&&y<N&&x>=0&&x<N) sides.push([y,x]);
+      }
+      tasks.push({i,sides,value:rewards[fTypes[i]]});
+    });
+    tasks.sort((a,b)=>b.value-a.value || a.i-b.i);
+    // Reconsider every unclaimed fruit after committing each team. Never
+    // count one robot twice or assign two loaders to the same square.
+    while(available.size) {
+      let best=null;
+      for(const {i,sides,value} of tasks) {
+        if(best && value<best.value) break;
+        const need=fLevels[i], agents=[...available];
+        const limit=best?best.eta-1:(s.remaining ?? episodeSteps)-1;
+        const options=agents.map(a=>{
+          const choices=[];
+          for(const p of sides) {
+            const cell=id(p,N);
+            if(reserved.has(cell)||manhattan(locs[a],p)>limit) continue;
+            if(!paths[a].has(cell)) paths[a].set(cell,biPath(N,locs[a],p,blocked));
+            const path=paths[a].get(cell);
+            if(!path || path.distance>limit) continue;
+            choices.push({a,cell,...path});
+          }
+          return choices.sort((u,v)=>u.distance-v.distance||u.cell-v.cell);
+        });
+        const team=[], used=new Set();
+        function search(k,ability,walk,total) {
+          if(best && walk+1>best.eta) return;
+          if(ability>=need) {
+            if(team.some(t=>ability-levels[t.a]>=need)) return;
+            const eta=walk+1;
+            if(!best || eta<best.eta || (eta===best.eta &&
+              (team.length<best.team.length || (team.length===best.team.length && total<best.total)))) {
+              best={i,value,eta,ability,total,team:team.slice()};
+            }
+            return;
+          }
+          if(team.length===sides.length) return;
+          for(let j=k;j<agents.length;j++) for(const t of options[j]) {
+            if(used.has(t.cell)) continue;
+            team.push(t); used.add(t.cell);
+            search(j+1,ability+levels[t.a],Math.max(walk,t.distance),total+t.distance);
+            used.delete(t.cell); team.pop();
+          }
+        }
+        search(0,0,0,0);
+      }
+      if(!best) break;
+      const {i,eta,ability,team}=best;
+      for(const {a,cell,distance,action} of team) {
+        available.delete(a);
+        reserved.add(cell);
+        const [dy,dx]=moves[action], dest=id(locs[a],N)+dy*N+dx;
+        // Wait for synchronized loading or yield a contested first step.
+        const wait=distance===0 ? eta>1 : nextCells.has(dest);
+        if(!wait) nextCells.add(dest);
+        out[a]={target:i,action:wait?0:action,ability,eta,distance,cell};
+      }
+      tasks.splice(tasks.findIndex(t=>t.i===i),1);
+    }
+    return out;
+  }
+
   function midpoint(locs) {
     return [0,1].map(axis => {
       const mean = locs.reduce((sum,p)=>sum+p[axis],0)/locs.length;
@@ -259,8 +392,8 @@ const LBF = (() => {
     for(const i of visible){
       if(s.fLevels[i]>ability){excluded.push([i,"needs "+s.fLevels[i]]); continue;}
       if(m.retry[i]>m.time){excluded.push([i,"retry in "+(m.retry[i]-m.time)]); continue;}
-      const path=route(s.N,pos,s.fLocs[i],blocked);
-      if(Number.isFinite(path.distance)) candidates.push({target:i,...path});
+      const path=loadingPath(s.N,pos,s.fLocs[i],blocked);
+      if(path) candidates.push({target:i,...path});
       else excluded.push([i,"no visible path"]);
     }
     const known=Object.entries(m.stats).map(([type,[sum,n]])=>[+type,sum/n,n]);
@@ -297,7 +430,8 @@ const LBF = (() => {
     const blocked = new Set([...blocks,...locs].map(p => id(p,N)));
     fLocs.forEach((p,i) => { if (!consumed[i]) blocked.add(id(p,N)); });
     // All agents see the same pre-move state.
-    const decisions = s.policy==="baseline" ? baseline(s,blocked,random)
+    const decisions = s.policy==="dispatch" ? dispatch(s,blocked)
+      : s.policy==="baseline" ? baseline(s,blocked,random)
       : s.policy==="forager" ? locs.map((_,a)=>forage(s,a))
       : s.policy==="grill" || s.policy==="grillm"
         ? locs.map((_,a)=>TrialPolicy.decide(s,a,random)) : teamOracle(s,blocked);
@@ -358,7 +492,7 @@ const LBF = (() => {
     for (let t=0;t<episodeSteps;t++) {
       const prev=frames[t];
       if(policy==="forager") prev.foragerAudit=[];
-      const result=step({...board,locs:prev.locs,consumed:prev.consumed,audit:prev.foragerAudit},random);
+      const result=step({...board,remaining:episodeSteps-t,locs:prev.locs,consumed:prev.consumed,audit:prev.foragerAudit},random);
       prev.decisions=result.decisions;
       frames.push({locs:result.locs, consumed:result.consumed, ret:prev.ret+result.reward,
         action:result.decisions[0].action, mate_action:result.decisions[1].action});
@@ -370,6 +504,6 @@ const LBF = (() => {
         agent_levels:levels,blocks,fruit_locs:fLocs,fruit_types:fTypes,fruit_levels:fLevels,frames}
     };
   }
-  return {step,makeEpisode,rewards,episodeSteps};
+  return {step,makeEpisode,rewards,episodeSteps,biPath};
 })();
 if (typeof module !== "undefined") module.exports = LBF;

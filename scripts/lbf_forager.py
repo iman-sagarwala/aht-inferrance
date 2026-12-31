@@ -1,34 +1,21 @@
 """Online fruit estimates for the three-cell Forager comparison."""
 from collections import Counter
-from heapq import heappop, heappush
+from lbf_paths import advance, distance, neighbors, bi_path
 
-MOVES = ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1))
 CLOCKWISE = (1, 4, 2, 3)
 
 
-def distance(p, q):
-    return abs(p[0]-q[0]) + abs(p[1]-q[1])
-
-
-def advance(p, action):
-    dy, dx = MOVES[action]
-    return p[0]+dy, p[1]+dx
-
-
-def route(start, fruit, free):
-    queue = [(0, start, 0, 5)]
-    costs = {start: 0}
-    while queue:
-        _, pos, cost, first = heappop(queue)
-        if costs[pos] != cost:
+def loading_path(size, start, fruit, free):
+    if distance(start, fruit) == 1:
+        return 0, 5
+    best = None
+    for _, cell in neighbors(size, fruit):
+        if best and distance(start, cell) >= best[0]:
             continue
-        if distance(pos, fruit) == 1:
-            return cost, first
-        for action in range(1, 5):
-            q = advance(pos, action)
-            if free(q) and cost+1 < costs.get(q, float("inf")):
-                costs[q] = cost+1
-                heappush(queue, (cost+distance(q, fruit), q, cost+1, first if cost else action))
+        path = bi_path(size, start, cell, free)
+        if path and (not best or path[0] < best[0]):
+            best = path
+    return best
 
 
 class Forager:
@@ -67,7 +54,7 @@ class Forager:
         for i in visible:
             if needs[i] > ability or self.retry.get(i, 0) > self.time:
                 continue
-            path = route(pos, fruits[i], free)
+            path = loading_path(size, pos, fruits[i], free)
             if path:
                 candidates.append((path[0], i, path[1]))
         means = {t: total/n for t, (total, n) in self.stats.items()}

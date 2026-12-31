@@ -1,6 +1,6 @@
 # Comparing LBF policies
 
-All four boards default to a 20x20 grid with four agents, 30 fruits and no obstacles.
+All five boards default to a 20x20 grid with four agents, 30 fruits and no obstacles.
 On the standard board the same seeds retain their former robot and fruit positions.
 The previous 25 block locations are open for movement.
 Saved runs, saved setup overrides and the separate Forager demo retain their own settings.
@@ -8,7 +8,7 @@ Saved runs, saved setup overrides and the separate Forager demo retain their own
 Open the simulator or setup page and use the first board selector to choose
 GRILL or Original Oracle. The other runs on board three. Board two runs GRILL-M.
 Board four runs Forager. Each agent sees three cells along each axis, including
-diagonals, and plans shortest paths only within this area. It counts visible
+diagonals, and uses bidirectional A* within this area. Every turn it compares reachable cardinal loading cells for each eligible fruit. Equal-length approaches use north, south, west, east order. It counts visible
 strength. Each robot tries the nearest reachable unfamiliar fruit type first.
 For familiar types, it divides learned mean points by walking time plus
 one loading step. It replans every step. After five failed loads it skips
@@ -21,13 +21,39 @@ do not accumulate. The reward is paid once.
 
 Each board controls all its agents with one policy. Play, Step and the slider
 share a clock. A board that finishes early stays on its final frame.
-Save full run stores all four trajectories locally. Pre-comparison recordings
+Save full run stores all five trajectories locally. Pre-comparison recordings
 still replay as a single board.
+
+## Board five — Oracle with bidirectional A*
+
+The dispatch policy knows all fruit values, positions and robot levels. It replans
+from scratch before every simultaneous step. It considers fruits in descending
+point order and searches for sufficient teams with distinct reachable cardinal
+loading cells. Other robots, blocks and uncollected fruit block movement.
+Each candidate team must be able to finish within the remaining time.
+The estimate is the longest assigned shortest path plus one shared load step.
+
+Equal points favor earlier collection, then fewer robots, then less total
+walking. Exact ties follow fruit index and deterministic robot and cell order.
+After assigning one fruit, it repeats for the remaining robots and fruits.
+Early arrivals wait. If two robots want the same next cell, one waits and
+replans next turn. The time estimate assumes no future traffic. The policy
+is greedy and does not optimize the full episode.
+
+Run `node tests/lbf_dispatch.cjs` to check 1,000 bidirectional routes against
+breadth-first search and evaluate [the same ten seeds](tests/dispatch10.csv).
+Mean 100-step team points on seeds 0–9 were 73.4 for dispatch, 48.3 for
+Forager, 46.4 for GRILL, 43.8 for GRILL-M and 26.6 for Original Oracle.
+The [regular A* run](tests/dispatch10_regular.csv) averaged 47.2 for Forager.
+With bidirectional A*, Forager scored higher on five seeds and lower on five.
+Equal-length paths can have different first moves and change later encounters.
+Use `python tests/compare_simulators.py --ten` to check these ten boards and
+three smaller fixtures against Python. The full-information planner has an information advantage over Forager.
 
 ## Fixed rewards
 
 Each collected apple earns 1, orange 2, pear 3, mango 4 and plum 6 points.
-White fruit numbers show required strength. Fruit level is sampled independently of type. Both
+White fruit numbers show required strength. Fruit level is sampled independently of type. The
 Oracles rank feasible targets by points. The learned networks observe type
 and level, never the lookup table. Replays saved before this change keep
 their original level-based scores.
@@ -38,7 +64,7 @@ Run `python scripts/lbf_sim.py` from the repository root. The local page and
 GitHub Pages run the browser engine. The local Python endpoint
 `/api/compare?grid=20&agents=4&fruits=30&types=5&obst=0&steps=100&seed=0&policy=grill`
 independently runs the comparison using JAX. Use `levels=2,1,3,4` for explicit
-setup levels. For one policy use `/api/episode` with grill, grillm, forager, oracle or
+setup levels. For one policy use `/api/episode` with grill, grillm, forager, dispatch, oracle or
 baseline. The first call for a shape can take time to compile.
 
 Both engines use Mulberry32 for board generation and sampled decisions.
@@ -82,14 +108,14 @@ These architectural changes matter when comparing results with the paper.
 Run `node tests/lbf_goals.cjs`, `node tests/lbf_forager.cjs`, `node tests/lbf_oracle.test.js` and `python tests/compare_simulators.py`.
 The latter requires Node and the repository Python dependencies. It compares
 all agents' actions, positions, fruit consumption and cumulative rewards
-at every timestep across four seeded boards and four policies.
+at every timestep across four seeded boards and five policies.
 Run `node tests/lbf_scores.cjs` to check every frame and print mean points for seeds 0-49 on matched open and 25-block boards with a 100-step limit. Add `--small` to evaluate on 8x8 boards.
 
-## Obstacle-free evaluation
+## Earlier obstacle-free evaluation with regular A*
 
 [Per-seed team scores](tests/open100_scores.csv) cover seeds 0 through 49, with the
 same 100-step horizon and identical initial fruit and robot positions for each
-policy. Run `node tests/lbf_scores.cjs --csv` to print current open-board scores.
+policy. This table predates the routing change. Run `node tests/lbf_scores.cjs --csv` to print current open-board scores.
 The previous columns use the earlier local 50-step, 25-block training run
 evaluated on those same open boards. Both training horizon and block count changed.
 

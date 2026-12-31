@@ -8,7 +8,9 @@ const fs=require('fs');
 const code=['weights','trial','oracle'].map(n=>fs.readFileSync('docs/'+n+'.js','utf8')).join('\\n');
 eval(code+';console.log(JSON.stringify(LBF.makeEpisode('+process.argv[1]+').episode))');
 """
-for config in (dict(N=20,nA=4,nF=30,T=5,nO=0,steps=100,seed=0),
+seeds = range(10) if "--ten" in sys.argv else range(1)
+standard = [dict(N=20,nA=4,nF=30,T=5,nO=0,steps=100,seed=seed) for seed in seeds]
+for config in (*standard,
                dict(N=8,nA=2,nF=5,T=5,nO=6,steps=30,seed=0),
                dict(N=7,nA=4,nF=7,T=4,nO=3,steps=150,seed=47,agentCfg=[dict(level=i) for i in (1,2,3,3)]),
                dict(N=5,nA=3,nF=2,T=2,nO=0,steps=12,seed=8)):
@@ -19,7 +21,7 @@ for config in (dict(N=20,nA=4,nF=30,T=5,nO=0,steps=100,seed=0),
         query["levels"]=[",".join(str(a["level"]) for a in config["agentCfg"])]
     data=simulate(query,compare=True)
     runs=[data["episode"],*data["comparisons"]]
-    assert [ep["policy"] for ep in runs]==["grill","grillm","baseline","forager"]
+    assert [ep["policy"] for ep in runs]==["grill","grillm","baseline","forager","dispatch"]
     for py in runs:
         assert py["steps"] == 100 and len(py["frames"]) == 101
         policy=py["policy"]
@@ -31,7 +33,7 @@ for config in (dict(N=20,nA=4,nF=30,T=5,nO=0,steps=100,seed=0),
         for i,frame in enumerate(py["frames"]):
             for k in ("locs","consumed","ret"):
                 assert frame[k]==js_ep["frames"][i][k],(i,k,frame,js_ep["frames"][i])
-            if policy == "forager" and "decisions" in frame:
+            if policy in ("forager","dispatch") and "decisions" in frame:
                 assert frame["decisions"] == js_ep["frames"][i]["decisions"]
             if i:
                 actions=[d["action"] for d in js_ep["frames"][i-1]["decisions"]]

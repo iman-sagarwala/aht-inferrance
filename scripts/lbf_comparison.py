@@ -1,5 +1,6 @@
 """Seed-compatible LBF comparison runner, using the real JAX environment transition."""
 from functools import lru_cache
+from lbf_dispatch import dispatch
 from lbf_forager import Forager, distance
 from pathlib import Path
 import json
@@ -60,7 +61,7 @@ def weights():
 @lru_cache(maxsize=12)
 def runner(N, nA, nF, T, policy):
     env = LBFEnv(N,nA,nF,T,9,include_agent_features=False)
-    if policy == "forager":
+    if policy in ("forager","dispatch"):
         return jax.jit(lambda state, actions, params:
                        env.step_env(jax.random.PRNGKey(0), state, actions, params)[1:4])
     ids = jnp.arange(nA)
@@ -92,7 +93,7 @@ def runner(N, nA, nF, T, policy):
 
 
 def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
-    if policy not in ("grill","grillm","oracle","baseline","forager"):
+    if policy not in ("grill","grillm","oracle","baseline","forager","dispatch"):
         raise ValueError("Unknown comparison policy")
     rng,s = initial_board(N,nA,nF,nO,T,seed,agentCfg)
     tick = runner(N,nA,nF,T,policy)
@@ -103,14 +104,22 @@ def episode(N,nA,nF,nO,T,steps,seed,policy="grill",agentCfg=None):
     def snap():
         return dict(locs=s.agent_locs.tolist(),consumed=s.fruit_consumed.tolist(),ret=total)
     frames = [snap()]
-    if policy == "forager":
-        bots = [Forager(i) for i in range(nA)]
+    if policy in ("forager","dispatch"):
+        if policy == "forager":
+            bots = [Forager(i) for i in range(nA)]
         fruits = list(map(tuple, s.fruit_locs.tolist()))
         blocks = list(map(tuple, s.blocks.tolist()))
         levels, types, needs = s.agent_levels.tolist(), s.fruit_types.tolist(), s.fruit_levels.tolist()
-    for _ in range(steps):
+    for turn in range(steps):
         draws = jnp.asarray([rng(2**32)/2**32 for _ in range(nA)])
-        if policy == "forager":
+        if policy == "dispatch":
+            locs = list(map(tuple, frames[-1]["locs"]))
+            choices = dispatch(N, locs, levels, blocks, fruits, [FRUIT_REWARDS[t] for t in types],
+                               needs, frames[-1]["consumed"], steps-turn)
+            frames[-1]["decisions"] = choices
+            actions = jnp.array([d["action"] for d in choices])
+            s, reward, done = tick(s, actions, params)
+        elif policy == "forager":
             locs = list(map(tuple, frames[-1]["locs"]))
             before = frames[-1]["consumed"]
             choices = [bot.decide(N, locs, levels, blocks, fruits, types, needs, before)

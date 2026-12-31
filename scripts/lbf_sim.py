@@ -43,7 +43,7 @@ def simulate(q, compare=False):
     policy = q.get("policy", ["grill"])[0]
     result = episode(**cfg, policy=policy)
     if compare:
-        order = ("grillm", "baseline", "grill", "forager")
+        order = ("grillm", "baseline", "grill", "forager", "dispatch")
         if policy not in order:
             raise ValueError("Select a comparison policy or use /api/episode for standalone runs")
         result["comparisons"] = [episode(**cfg, policy=p)["episode"] for p in order if p != policy]
